@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "core_product_recipe_tests.rs"]
+mod recipes;
+use recipes::{recipe, recipe_with_options};
+
 #[test]
 fn seeded_manifest_id_survives_directory_changes_and_rejects_invalid_names() {
     let action = BuildAction::LinkSimulatorApp;
@@ -358,10 +362,26 @@ fn dynamic_recipe_is_isolated_from_per_app_core_products() {
         "inputs",
         &["exact_host_appkit"],
     );
+    assert!(mac.iter().any(|arg| arg.contains("exact_wall_clock")));
+    assert!(
+        mac.iter().any(|arg| arg.contains("exact_bound_path")),
+        "{mac:?}"
+    );
     assert!(
         !mac.iter()
-            .any(|arg| arg.contains("exact_file_input") || arg.contains("exact_bound_path")),
+            .any(|arg| arg.contains("exact_file_input") || arg.contains("exact_key_routes")),
         "{mac:?}"
+    );
+    let mac_plain = dynamic_recipe(
+        "out",
+        "aarch64-apple-darwin",
+        "rust",
+        "inputs",
+        &["exact_host_appkit"],
+    );
+    assert!(
+        !mac_plain.iter().any(|arg| arg.contains("exact_bound_path")),
+        "{mac_plain:?}"
     );
 }
 
@@ -965,7 +985,7 @@ fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
             false,
             false,
             &mut sources,
-            &mut own,
+            &own,
         )
         .unwrap();
         for (file, linked) in [
@@ -1068,24 +1088,25 @@ fn ios_products_link_only_the_control_measurements_they_use() {
         "component App:\n  view:\n    input type=\"checkbox\" switch aria-label=\"On\"\n",
     )
     .unwrap();
-    for (app, options, switches) in [
-        (&hello, false, false),
-        (&select, true, false),
-        (&toggle, false, true),
+    let list = contract::compile(
+        "component App:\n  view:\n    list listStyle=\"inset-grouped\":\n      section:\n        row:\n          text \"Map\"\n",
+    ).unwrap();
+    for (app, options, switches, rows) in [
+        (&hello, false, false, false),
+        (&select, true, false, false),
+        (&toggle, false, true, false),
+        (&list, false, false, true),
     ] {
         let args = native_archive_args(app, true);
-        assert_eq!(
-            args.iter().any(|a| a.contains("exact_select_control")),
-            options
-        );
-        assert_eq!(
-            args.iter().any(|a| a.contains("exact_switch_control")),
-            switches
-        );
+        let has = |flag: &str| args.iter().any(|arg| arg.contains(flag));
+        assert_eq!(has("exact_select_control"), options);
+        assert_eq!(has("exact_switch_control"), switches);
+        assert_eq!(has("exact_grouped_rows"), rows);
     }
     let dev = dynamic_recipe("out", "aarch64-apple-ios", "rust-native", "inputs", &[]);
     assert!(dev.iter().any(|a| a.contains("exact_select_control")));
     assert!(dev.iter().any(|a| a.contains("exact_switch_control")));
+    assert!(dev.iter().any(|a| a.contains("exact_grouped_rows")));
 }
 
 fn button_plan(attributes: &str) -> exact_plan::Plan {
@@ -1349,7 +1370,7 @@ fn button_metrics_leave_hello_links_sources_and_archive_recipe_unchanged() {
             false,
             false,
             &mut sources,
-            &mut own,
+            &own,
         )
         .unwrap();
         own.register(
@@ -1444,6 +1465,32 @@ fn inline_control_geometry_is_selected_only_for_interactive_paragraphs() {
                     "{name} for {body}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn only_macos_release_archives_merge_functions_and_tails() {
+    let own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+    for (target, development, debug_info, merge) in [
+        ("aarch64-apple-darwin", false, true, true),
+        ("aarch64-apple-darwin", false, false, true),
+        ("aarch64-apple-darwin", true, false, false),
+        ("aarch64-apple-ios", false, false, false),
+    ] {
+        let mut plan = own.ios_plan(development, ("rust-native", target, "inputs"), true);
+        plan.appkit_host = target.ends_with("-darwin");
+        plan.debug_info = debug_info;
+        let args = core_archive_recipe("out", &plan, Some("links.rs")).unwrap();
+        for flag in [
+            "-Cpasses=mergefunc",
+            "-Cllvm-args=-mergefunc-use-aliases",
+            "-Cllvm-args=-tail-merge-size=2",
+        ] {
+            let found = args.iter().any(|arg| {
+                arg.starts_with("build.rustflags=") && arg.contains(&format!("'{flag}'"))
+            });
+            assert_eq!(found, merge, "{flag} in {args:?}");
         }
     }
 }
