@@ -439,25 +439,32 @@ fn check_field_submit_product(
             "the single-field product must link {symbol}"
         );
     }
-    let map = std::fs::read(directory.join("link.map")).map_err(|error| error.to_string())?;
-    let notes = build::build_app(options, "notes")?;
-    observe(NotesBuild::BeforeRead);
-    let notes_map = std::fs::read(notes.bundle.parent().unwrap().join("link.map"))
-        .map_err(|error| error.to_string())?;
-    observe(NotesBuild::Read);
-    let has_return_delegate = |map: &[u8]| -> Result<bool> {
-        Ok(ledger::live_symbols(map)?.into_iter().any(|name| {
-            String::from_utf8_lossy(name).contains("SessionViewC21textFieldShouldReturn")
-        }))
+    let has_return_delegate = |product: &build::Product| -> Result<bool> {
+        // Swift can substitute part of the module name inside the method name.
+        let path = product.bundle.parent().unwrap().join("link.map");
+        let output = std::process::Command::new("xcrun")
+            .args(["swift-demangle", "--compact"])
+            .stdin(fs::File::open(path).map_err(|e| e.to_string())?)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+        }
+        Ok(ledger::live_symbols(&output.stdout)?
+            .into_iter()
+            .any(|name| {
+                String::from_utf8_lossy(name).contains(".SessionView.textFieldShouldReturn(")
+            }))
     };
     assert!(
-        has_return_delegate(&map)?,
+        has_return_delegate(&product)?,
         "the Submit product must link the UIKit delegate"
     );
-    assert!(
-        !has_return_delegate(&notes_map)?,
-        "Notes must omit the UIKit Return delegate"
-    );
+    let notes = build::build_app(options, "notes")?;
+    observe(NotesBuild::BeforeRead);
+    let notes_delegate = has_return_delegate(&notes)?;
+    observe(NotesBuild::Read);
+    assert!(!notes_delegate, "Notes must omit the UIKit Return delegate");
     eprintln!(
         "field-submit: executable {} bytes",
         product.executable_bytes
