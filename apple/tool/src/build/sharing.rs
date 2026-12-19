@@ -1,4 +1,4 @@
-use super::captured_inputs::CapturedInputs;
+use super::{captured_inputs::CapturedInputs, swift_if};
 use exact_core_plan::any_command;
 use std::path::PathBuf;
 
@@ -109,19 +109,14 @@ pub(super) fn emit(
     header: &mut String,
     swift: &mut String,
 ) {
-    if commands.field_drain && commands.replace_text {
-        sources.push(crate::root().join("apple/selection/TextReplacement.swift"));
-        sources.push(crate::root().join("apple/swift/ReplaceText.swift"));
-    }
-    if commands.field_drain && commands.select_text {
-        sources.push(crate::root().join("apple/swift/SelectEditorText.swift"));
-    }
-    if commands.field_drain && commands.selection_range {
-        sources.push(crate::root().join("apple/swift/FieldRangeUIKit.swift"));
-    }
-    if !commands.field_drain
-        && (commands.share || commands.reveal || commands.scheme || commands.open_url)
-    {
+    if commands.field_drain {
+        if commands.replace_text {
+            sources.push(crate::root().join("apple/selection/TextReplacement.swift"));
+            sources.push(crate::root().join("apple/swift/ReplaceText.swift"));
+        }
+        sources.extend(swift_if(commands.select_text, "SelectEditorText"));
+        sources.extend(swift_if(commands.selection_range, "FieldRangeUIKit"));
+    } else if commands.share || commands.reveal || commands.scheme || commands.open_url {
         emit_drain(inputs, sources, header, swift);
     }
     if commands.scheme {
@@ -138,16 +133,12 @@ pub(super) fn emit(
 "#,
         );
     }
-    if commands.open_url {
-        sources.push(crate::root().join("apple/swift/OpenURL.swift"));
-    }
+    sources.extend(swift_if(commands.open_url, "OpenURL"));
     if commands.share {
         sources.push(crate::root().join("apple/swift/ShareRequest.swift"));
         sources.push(crate::root().join("apple/swift/Share.swift"));
     }
-    if commands.reveal {
-        sources.push(crate::root().join("apple/swift/Reveal.swift"));
-    }
+    sources.extend(swift_if(commands.reveal, "Reveal"));
 }
 
 #[cfg(test)]

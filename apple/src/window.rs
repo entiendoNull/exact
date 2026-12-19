@@ -338,7 +338,8 @@ pub unsafe extern "C" fn exact_app_create(bytes: *const u8, len: usize) -> *mut 
     let slice = slice::from_raw_parts(bytes, len);
     #[cfg(exact_core_product)]
     {
-        let Ok(input) = crate::core_product::decode::<{ exact_plan::table_id::ALL_MASK }>(slice)
+        let Ok(input) =
+            crate::core_product::decode::<{ exact_plan::table_id::ALL_MASK }>(slice, false)
         else {
             return ptr::null_mut();
         };
@@ -680,11 +681,7 @@ pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32
             parts.push((65, edit.selection as u32));
             (61, node)
         }
-        HostCommand::SelectionRange(node, range) => {
-            rest[..2].copy_from_slice(&range);
-            len = 2;
-            (66, node)
-        }
+        HostCommand::SelectionRange(node, range) => fixed(66, node, &range),
         HostCommand::Blur => (3, 0),
         // Kind 4 releases a context menu request on the worker.
         HostCommand::FocusWindow => (5, 0),
