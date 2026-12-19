@@ -1442,6 +1442,9 @@ fn check_voice(source: &str, names: &[&str]) {
     }
 }
 
+#[path = "native_views/search.rs"]
+mod search;
+
 #[test]
 fn markdown_return_mode_tracks_the_live_editor() {
     let manifest = r#"{"name":"Notes","app":{"id":"org.example.notes","name":"Notes"},"data":["markdown-paragraphs"]}"#;
