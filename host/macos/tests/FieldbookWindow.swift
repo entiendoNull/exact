@@ -297,10 +297,11 @@ extension ExactMacAppDelegate {
     editor.keyDown(with: apostrophe)
     editor.insertText(" guide.", replacementRange: editor.selectedRange())
     precondition(editor.string.hasPrefix(phrase), "smart quotes changed the Markdown text")
-    func key(_ value: String, _ code: UInt16, shift: Bool = false) -> NSEvent {
+    func key(_ value: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = .command)
+      -> NSEvent
+    {
       NSEvent.keyEvent(
-        with: .keyDown, location: .zero,
-        modifierFlags: shift ? [.command, .shift] : .command,
+        with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
         keyCode: code)!
@@ -407,7 +408,8 @@ extension ExactMacAppDelegate {
     precondition(
       editor.string == String(saved.dropFirst(phrase.count)),
       "undo data")
-    precondition(editor.performKeyEquivalent(with: key("Z", 6, shift: true)), "redo unavailable")
+    precondition(
+      editor.performKeyEquivalent(with: key("Z", 6, [.command, .shift])), "redo unavailable")
     precondition(editor.string == saved, "redo data")
     precondition(editor.formatting != nil, "missing Markdown field hint")
     editor.setSelectedRange(NSRange(location: 0, length: 5))
@@ -423,11 +425,7 @@ extension ExactMacAppDelegate {
         && NSFontManager.shared.traits(of: font(at: 2)).contains(.boldFontMask)
     }
     precondition(editor.textLayoutManager != nil, "left TextKit 2")
-    let enter = NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: [],
-      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-      context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
-      keyCode: 36)!
+    let enter = key("\r", 36, [])
     // Change the Return policy on a live editor without changing its focus or style.
     func mode(_ paragraphs: Bool) {
       MacMarkdownEditor.configure(
@@ -446,16 +444,21 @@ extension ExactMacAppDelegate {
     precondition(editor.performKeyEquivalent(with: key("z", 6)), "format undo")
     precondition(editor.string == saved, "format undo lost source")
     until { host.snapshot?.text(id) == saved }
-    editor.setSelectedRange(NSRange(location: 5, length: 0))
-    mode(true)
-    editor.keyDown(with: enter)
-    let paragraph = "Bring\n\n" + saved.dropFirst(5)
-    precondition(editor.string == paragraph, "paragraph break")
-    precondition(editor.selectedRange() == NSRange(location: 7, length: 0), "paragraph caret")
-    until { host.snapshot?.text(id) == paragraph }
-    precondition(editor.performKeyEquivalent(with: key("z", 6)), "paragraph undo")
-    precondition(editor.string == saved, "paragraph undo lost source")
-    until { host.snapshot?.text(id) == saved }
+    for (event, lineBreak) in [(enter, "\n\n"), (key("\r", 36, .shift), "\n")] {
+      editor.setSelectedRange(NSRange(location: 5, length: 0))
+      mode(true)
+      editor.keyDown(with: event)
+      let expected = "Bring" + lineBreak + saved.dropFirst(5)
+      guard editor.string == expected else {
+        fatalError("Return with \(event.modifierFlags) produced \(editor.string.debugDescription)")
+      }
+      precondition(
+        editor.selectedRange() == NSRange(location: 5 + lineBreak.utf16.count, length: 0))
+      until { host.snapshot?.text(id) == expected }
+      precondition(editor.performKeyEquivalent(with: key("z", 6)), "break undo")
+      precondition(editor.string == saved, "break undo lost source")
+      until { host.snapshot?.text(id) == saved }
+    }
     mode(false)
     let sample =
       "\n# Shore\n🌊 [Guide](https://example.org) **tide** at https://example.org/bay"

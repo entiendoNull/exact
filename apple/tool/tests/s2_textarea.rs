@@ -822,13 +822,20 @@ struct TextAreaProbeMain {
     check(menu() == nil, "read-only source editor permitted a command")
     sourceEditor.isEditable = true
     check(sourceEditor.becomeFirstResponder(), "Markdown editor did not focus")
-    for mode: UInt32 in [1, 2, 0] {
+    for (mode, shifted) in [(UInt32(1), false), (2, false), (2, true), (0, false)] {
       sourceEditor.text = "🎵 note"
       sourceEditor.selectedRange = NSRange(location: 7, length: 0)
       s.hints[4] = ExactSceneFieldHints(markdown: mode)
       let before = g_posted_texts.count
-      sourceEditor.insertText("\n")
-      let expected = mode == 2 ? "🎵 note\n\n" : "🎵 note\n"
+      if shifted {
+        guard let line = sourceEditor.keyCommands?.first(where: {
+          $0.input == "\r" && $0.modifierFlags == .shift && $0.wantsPriorityOverSystemBehavior
+        }) else { fatalError("missing Shift-Return command") }
+        _ = sourceEditor.perform(line.action)
+      } else {
+        sourceEditor.insertText("\n")
+      }
+      let expected = mode == 2 && !shifted ? "🎵 note\n\n" : "🎵 note\n"
       check(sourceEditor.text == expected, "the live field mode must decide Return")
       check(sourceEditor.selectedRange.location == expected.utf16.count, "lost caret after Return")
       check(g_posted_texts.count == before + 1, "Return must be one native edit")

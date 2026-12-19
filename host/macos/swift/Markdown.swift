@@ -217,11 +217,11 @@ func macEditsMarkdown(_ editor: NSTextView?) -> Bool {
   }
 
   func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-    guard selector == #selector(NSResponder.insertNewline(_:)),
-      (textView as? MacMarkdownArea)?.markedOnEntry != true
-    else { return false }
-    let shifted = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
-    return edit(paragraphs && !shifted ? "paragraph" : "newline")
+    let key = (textView as? MacMarkdownArea)?.editingKey
+    guard selector == #selector(NSResponder.insertNewline(_:)), key?.marked != true else {
+      return false
+    }
+    return edit(paragraphs && key?.shifted != true ? "paragraph" : "newline")
   }
 
   func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at index: Int) -> NSMenu? {

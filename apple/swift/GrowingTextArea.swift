@@ -1,6 +1,5 @@
 import UIKit
 
-@MainActor
 class GrowingTextArea: SceneTextArea {
   #if TYPOGRAPHY
     private struct Line: Equatable {
@@ -26,32 +25,24 @@ class GrowingTextArea: SceneTextArea {
       }
       if line != next {
         line = next
-        applyLineMetrics()
-        stylePlaceholder()
+        applyEditorLineMetrics(self, font, next?.height)
+        let value = placeholderLabel.text ?? ""
+        if next == nil { placeholderLabel.attributedText = nil }
+        textInputSetPlaceholder(value, colour: placeholderLabel.textColor)
       }
     }
 
     override var text: String! {
-      didSet { if line != nil && markedTextRange == nil { applyLineMetrics() } }
+      didSet {
+        if let line, let font, markedTextRange == nil {
+          applyEditorLineMetrics(self, font, line.height)
+        }
+      }
     }
 
     override func textInputSetPlaceholder(_ value: String, colour: UIColor?) {
       super.textInputSetPlaceholder(value, colour: colour)
-      if line != nil { stylePlaceholder() }
-    }
-
-    private func applyLineMetrics() {
-      guard let font else { return }
-      applyEditorLineMetrics(self, font, line?.height)
-    }
-
-    private func stylePlaceholder() {
-      let value = placeholderLabel.text ?? ""
-      guard let line else {
-        placeholderLabel.attributedText = nil
-        placeholderLabel.text = value
-        return
-      }
+      guard let line else { return }
       placeholderLabel.attributedText = NSAttributedString(
         string: value, attributes: lineAttributes(line.font, line.height, line.alignment))
     }

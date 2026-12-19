@@ -36,7 +36,6 @@ extension SessionView {
   }
 }
 
-@MainActor
 final class MarkdownTextArea: MarkdownTextAreaBase {
   fileprivate var markdownMode: UInt32 {
     guard isEditable, markedTextRange == nil, let host = textInputHost,
