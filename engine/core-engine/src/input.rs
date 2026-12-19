@@ -647,6 +647,10 @@ where
         let Some(event_kind) = native_kind(kind) else {
             return self.dispatch_native_size(target, request, value);
         };
+        let listener = || {
+            self.live_native_slot(target, true)
+                .filter(|&id| session.handler(id, event_kind).is_some())
+        };
         match kind {
             NativeEvent::Navigate => {
                 let Some(id) = self.live_native_slot(target, true) else {
@@ -714,10 +718,7 @@ where
                 self.deliver_action(id, event, Some(payload), writes)
             }
             NativeEvent::FieldSelection => {
-                let Some(id) = self
-                    .live_native_slot(target, true)
-                    .filter(|&id| session.handler(id, event_kind).is_some())
-                else {
+                let Some(id) = listener() else {
                     return Verdict::Dropped;
                 };
                 let Some(record) = gesture_commit::field_selection(request, value) else {
@@ -811,17 +812,14 @@ where
             | NativeEvent::Pan
             | NativeEvent::PanCancel
             | NativeEvent::PanRelease => {
-                let Some((event_kind, args)) =
-                    gesture_commit::parse_core_gesture_commit(kind, value)
-                else {
+                let Some(args) = gesture_commit::parse_core_gesture_commit(kind, value) else {
                     return Verdict::AppRefused;
                 };
-                let Some(id) = self.live_native_slot(target, true) else {
+                let Some(id) = listener() else {
                     return Verdict::Dropped;
                 };
-                if session.handler(id, event_kind).is_none()
-                    || (kind == NativeEvent::HeightRelease
-                        && !gesture_commit::height_release_allowed(session, id))
+                if kind == NativeEvent::HeightRelease
+                    && !gesture_commit::height_release_allowed(session, id)
                 {
                     return Verdict::Dropped;
                 }
@@ -842,14 +840,11 @@ where
                 self.deliver_key(id, EventKind::Key, event, writes)
             }
             NativeEvent::HoverEnter | NativeEvent::HoverLeave => {
-                let Some(id) = self
-                    .live_native_slot(target, true)
-                    .filter(|&id| session.handler(id, EventKind::Hover).is_some())
-                else {
+                let Some(id) = listener() else {
                     return Verdict::Dropped;
                 };
                 let entered = kind == NativeEvent::HoverEnter;
-                self.deliver_action(id, EventKind::Hover, Some(Value::Bool(entered)), writes)
+                self.deliver_action(id, event_kind, Some(Value::Bool(entered)), writes)
             }
             NativeEvent::ReorderDrop => self.dispatch_native_reorder_drop(target, value, writes),
             #[allow(unreachable_patterns)]
