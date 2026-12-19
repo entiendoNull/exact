@@ -604,7 +604,10 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let missing = ActionError::Event(EventError::UnknownTarget(target));
         self.sampled(now, missing, |s| {
             let (action, mut args, context) = s.invocation(target, kind, None)?;
-            let optional = matches!(kind, Pointerdown | Pointermove | Pointerup | Selectionchange);
+            let optional = matches!(
+                kind,
+                Pointerdown | Pointermove | Pointerup | Selectionchange
+            );
             if !optional || args.len() < s.plan.action(action).params.len as usize {
                 args.extend_from_slice(extra_args);
             }

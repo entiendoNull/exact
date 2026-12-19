@@ -60,7 +60,13 @@ pub(super) fn field_selection(request: u64, value: &str) -> Option<Value> {
         }
     }
     let range = start as usize..end as usize;
-    Some(exact_core_plan::input_record(&Value::str(value), false, range, "", None))
+    Some(exact_core_plan::input_record(
+        &Value::str(value),
+        false,
+        range,
+        "",
+        None,
+    ))
 }
 
 pub(super) fn parse_core_gesture_commit(

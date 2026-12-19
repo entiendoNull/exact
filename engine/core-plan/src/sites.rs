@@ -336,7 +336,10 @@ impl Site {
             content_sizing: Self::growing_textarea(p, &node),
             #[cfg(exact_native)]
             selection_change: node.node_type == NodeType::TextInput as u8
-                && node.handlers.iter().any(|id| p.handler(id).event == EventKind::Selectionchange),
+                && node
+                    .handlers
+                    .iter()
+                    .any(|id| p.handler(id).event == EventKind::Selectionchange),
             placeholder_colour: node
                 .bindings
                 .iter()

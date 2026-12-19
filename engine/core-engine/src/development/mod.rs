@@ -613,7 +613,8 @@ where
         };
         let caret = text.encode_utf16().count();
         let value = Value::str(&text);
-        let record = exact_core_plan::input_record(&value, false, caret..caret, input_type, Some(data));
+        let record =
+            exact_core_plan::input_record(&value, false, caret..caret, input_type, Some(data));
         self.deliver_control_event(id, kind, value, record, writes)
     }
 
