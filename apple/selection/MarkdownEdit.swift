@@ -3,8 +3,13 @@ import Foundation
 // Rust and NSTextStorage both address UTF-16 offsets.
 func runMarkdown(_ source: String, _ range: NSRange?, _ command: String = "") -> [String: Any]? {
   let bytes = source.utf8.count
-  let from = range.map { UInt32($0.location) } ?? .max
-  let to = range.map { UInt32(NSMaxRange($0)) } ?? .max
+  var (from, to) = (UInt32.max, UInt32.max)
+  if let range {
+    guard let start = UInt32(exactly: range.location), let length = UInt32(exactly: range.length),
+      length < UInt32.max - start
+    else { return nil }
+    (from, to) = (start, start + length)
+  }
   let arg = command == "heading" ? "1" : ""
   guard let json = source.withCString({ exact_mac_markdown($0, bytes, from, to, command, arg) })
   else { return nil }
