@@ -316,8 +316,10 @@ fn pressed_background_accepts_transparent_and_opaque_colors() {
 #[test]
 fn uikit_links_keep_the_accent_of_a_role_and_never_of_its_literal_pair() {
     let emit = |paint: &str| {
-        let source = format!("component App:\n  view:\n    view width=80 height=40 {paint}\n");
+        let source = format!("component App:\n  view:\n    column:\n      dialog id=\"sheet\":\n        text \"Details\"\n      view width=80 height=40 {paint}\n");
         let plan = contract::compile(&source).unwrap();
+        let mac = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
+        assert!(!mac.contains("PaintOp::accent_"), "{mac}");
         exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap()
     };
     let border = r#"border-width=2 border-style="solid""#;
@@ -360,7 +362,7 @@ fn uikit_links_keep_the_accent_of_a_role_and_never_of_its_literal_pair() {
         (r##"background-color="#0088ff""##, false),
     ] {
         let source =
-            format!("component App:\n  state w = 80\n  view:\n    view width=w height=40 {plan}\n");
+            format!("component App:\n  state w = 80\n  view:\n    column:\n      dialog id=\"sheet\":\n        text \"Details\"\n      view width=w height=40 {plan}\n");
         let plan = contract::compile(&source).unwrap();
         let links = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
         assert_eq!(links.contains("PaintOp::accent_"), expected, "{source}");
@@ -389,7 +391,10 @@ fn only_open_colours_link_the_srgb_parser() {
     w = width
     ink = next
   view:
-    view width=w {declaration}
+    column:
+      dialog id="sheet":
+        text "Details"
+      view width=w {declaration}
 "##
         ))
         .unwrap();
@@ -398,7 +403,7 @@ fn only_open_colours_link_the_srgb_parser() {
             links.contains(&format!("parse_scalar_open_with::<{srgb}>")),
             "{declaration}"
         );
-        let ios = exact_core_link::emit_uikit(&plan, false, false, false, false).unwrap();
+        let ios = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
         assert!(!ios.contains("PaintOp::accent_"), "{declaration}");
         assert!(!exact_core_link::plan_paints_accent(&plan), "{declaration}");
     }

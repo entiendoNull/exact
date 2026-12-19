@@ -618,26 +618,23 @@ fn motion_exka_wire_codec_roundtrips_and_rejects_malformed_payloads() {
 
 #[cfg(exact_native)]
 #[test]
-fn changing_only_the_accent_mask_updates_paint_and_refuses_unknown_bits() {
+fn changing_only_the_accent_updates_the_sparse_row() {
     let mut producer = Producer::new(1, 1).unwrap();
     let mut snapshot = Snapshot::default();
     let mut screen = text("accent");
     let paint = Paint { node: 1, background_light: 0x0088ffff, ..Paint::default() };
     screen.sides.paints.insert(1, (paint, String::new()));
     snapshot.apply(&producer.next(screen.clone()).unwrap().unwrap()).unwrap();
-    producer.acknowledge(&ack(1)).unwrap();
-    let before = snapshot.tables();
-    screen.sides.paints.get_mut(&1).unwrap().0.accent = 1;
-    let mut change = producer.next(screen.clone()).unwrap().unwrap();
-    assert!(change.nodes.is_empty());
-    assert_eq!(change.paints, [Paint { accent: 1, ..paint }]);
-    change.paints[0].accent = 32;
-    let error = snapshot.apply(&change).unwrap_err();
-    assert!(error.contains("Paint.accent"), "{error}");
-    assert_eq!(snapshot.tables(), before);
-    change.paints[0].accent = 1;
-    snapshot.apply(&change).unwrap();
-    assert_eq!(snapshot.tables(), screen);
+    for (revision, styles) in [(1, 1 << 27), (2, (31 << 27) | (5 << 24))] {
+        producer.acknowledge(&ack(revision)).unwrap();
+        let row = BorderPattern::new(1, styles);
+        screen.sides.border_patterns.insert(1, (row, String::new()));
+        let change = producer.next(screen.clone()).unwrap().unwrap();
+        assert!(change.nodes.is_empty() && change.paints.is_empty());
+        assert_eq!(change.border_patterns, [row]);
+        snapshot.apply(&change).unwrap();
+        assert_eq!(snapshot.tables(), screen);
+    }
 }
 
 #[test]

@@ -562,7 +562,7 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
         (r##"background-color="Canvas""##, false),
     ] {
         let plan = contract::compile(&format!(
-            "component App:\n  state on = false\n  view:\n    view {colour}\n"
+            "component App:\n  state on = false\n  view:\n    column:\n      dialog id=\"sheet\":\n        text \"Details\"\n      view {colour}\n"
         ))
         .unwrap();
         assert_eq!(
@@ -571,7 +571,11 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
             "{colour}"
         );
         assert!(!readers(&plan, true, false, false).contains(&"AccentPaint.swift"));
-        assert_eq!(crate::selection::native_hints(&plan), expected, "{colour}");
+        let plain = contract::compile(&format!(
+            "component App:\n  state on = false\n  view:\n    view {colour}\n"
+        ))
+        .unwrap();
+        assert!(!readers(&plain, false, false, false).contains(&"AccentPaint.swift"));
     }
     assert_eq!(readers(&plain, false, true, false), files);
     assert_eq!(readers(&plain, false, false, true), files);

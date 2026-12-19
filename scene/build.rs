@@ -390,7 +390,7 @@ fn raises(table: &Value, rust: &mut String, swift: &mut String) {
 }
 
 /// The side tables' generic access.
-fn side(t: &Value, extra: &[Value]) -> String {
+fn side(t: &Value, native: bool) -> String {
     let (name, plural, key) = (s(t), s(&t["rows"]), s(&list(&t["key"])[0]));
     let mut strs = list(&t["fields"]).iter().filter(|f| f[1] == "str").map(|f| s(&f[0]));
     let text = strs.next();
@@ -400,19 +400,13 @@ fn side(t: &Value, extra: &[Value]) -> String {
         .map_or(("(0, 0)".into(), "let _ = at;".into()), |r| (r.clone(), format!("{r} = at;")));
     let validation = list(&t["fields"])
         .iter()
-        .chain(extra)
         .filter_map(|f| {
             let field = s(&f[0]);
             if f[2].is_array() {
                 let (low, high) = (&f[2][0], &f[2][1]);
                 Some(format!("if !({low}..={high}).contains(&self.{field}) {{ return Err(\"{name}.{field} outside {low}..={high}; publish a valid value\".into()); }}\n"))
             } else if f[2].as_str() == Some("border_patterns") {
-                Some(format!(
-                    "if self.{field} == 0 || self.{field}.to_le_bytes().into_iter().any(|byte| \
-                     byte != 0 && !matches!(KernelBorderStyle::of(byte.into()), \
-                     Some(KernelBorderStyle::Dashed | KernelBorderStyle::Dotted))) {{ \
-                     return Err(\"{name}.{field} must contain a dash or dot and no other patterns\".into()); }}\n"
-                ))
+                Some(codegen_layout::pattern_check(native))
             } else if f[2].as_str() == Some("finite") {
                 Some(format!("if !self.{field}.is_finite() {{ return Err(\"{name}.{field} must be finite; publish a valid value\".into()); }}\n"))
             } else if f[2].as_str() == Some("finite_nonneg") {
@@ -540,7 +534,7 @@ fn revision(table: &Value, native: bool, rust: &mut String, swift: &mut String) 
          crate::apply_work::count_clone(self);\nself.clone_rows()\n}}\n}}\n\
          #[cfg(test)] impl Sides {{\npub(crate) fn clone_rows(&self) -> Self {{\nSelf {{\n{clone_rows}}}\n}}\n}}\n\
          /// Visit every side table.\npub fn each_side<V: Visit>(v: &mut V) {{\n{each}}}\n{}",
-        lines(&sides, |t| side(t, native_fields(t, native)))
+        lines(&sides, |t| side(t, native))
     );
     codegen_swift::node_ids(table, swift);
     let typed = lines(&arrays, |a| {
@@ -1124,9 +1118,6 @@ fn generate(table: &Value, suffix: &str) {
         generate_catalogue(table, suffix, true);
     }
 }
-fn native_fields(row: &Value, native: bool) -> &[Value] {
-    row["native_fields"].as_array().filter(|_| native).map_or(&[], Vec::as_slice)
-}
 fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     let mut version = table["version"].as_u64().unwrap();
     if list(&table["tables"]).iter().any(|row| row["feature"] == "audio") {
@@ -1354,6 +1345,10 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
             w!(c, "#endif\n");
         }
         layout.rust(&mut layout_code);
+        if let Some(bit) = r["accent_shift"].as_u64() {
+            w!(rust, "impl BorderPattern {{ pub const ACCENT_SHIFT: u32 = {bit}; }}\n");
+            w!(swift, "extension ExactSceneBorderPattern {{\n    var accentMask: UInt32 {{ styles >> {bit} }}\n    var patterns: UInt32 {{ styles & ((1 << {bit}) - 1) }}\n}}\n");
+        }
         if let Some(flags) = r["order_flags"].as_object() {
             let name = s(r);
             let bit = flags["backGuarded"].as_u64().expect("Entry order flag");

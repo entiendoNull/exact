@@ -41,10 +41,8 @@ fn a_border_paints_the_cores_side_and_its_role() {
     assert!(none.unwrap().is_none());
 }
 
-/// The row marks an accent pair only where that pair is the colour painted: not on a
-/// side without a width, not on an inset side the scene shades, and never for the same
-/// pair selected as a literal.
-#[cfg(exact_native)]
+/// A zero-width side and an inset shade do not paint the supplied pair.
+#[cfg(all(exact_native, not(any(exact_host_appkit, target_os = "android"))))]
 #[test]
 fn an_accent_pair_marks_only_the_colours_it_paints() {
     let pair = [0x0088ffff, 0x0091ffff];
@@ -61,21 +59,23 @@ fn an_accent_pair_marks_only_the_colours_it_paints() {
     };
     let mut sides = exact_scene::Sides::default();
     let mut row = |selected: &PaintInputs| {
-        paint::<true>(&mut sides, 7, border, &style, Some(selected), false, false)
+        sides.border_patterns.clear();
+        let row = paint::<true>(&mut sides, 7, border, &style, Some(selected), false, false)
             .unwrap()
-            .unwrap()
+            .unwrap();
+        (row, sides.border_patterns.get(&7).map(|(r, _)| r.styles))
     };
-    let accent = row(&selected);
-    assert_eq!(accent.accent, 0b00011);
+    let (accent, styles) = row(&selected);
+    assert_eq!(styles, Some(0b00011 << 27));
     assert_eq!([accent.top_light, accent.top_dark], pair);
     selected.accent = 0;
-    let literal = row(&selected);
-    assert_eq!(literal.accent, 0);
+    let (literal, styles) = row(&selected);
+    assert_eq!(styles, None);
     assert_eq!([literal.background_light, literal.background_dark], pair);
     assert_eq!([literal.top_light, literal.top_dark], pair);
 }
 
-#[cfg(exact_native)]
+#[cfg(all(exact_native, not(any(exact_host_appkit, target_os = "android"))))]
 #[test]
 fn an_accent_role_marks_its_paint_and_the_same_literal_pair_does_not() {
     use crate::failure_tests::{test_host, Host, Op};
@@ -89,6 +89,8 @@ fn an_accent_role_marks_its_paint_and_the_same_literal_pair_does_not() {
         r##"component App:
   view:
     column:
+      dialog id="sheet":
+        text "Details"
       view testId="role" width=80 height=40 background-color="AccentColor" {border} border-color="AccentColor"
       view testId="fill" width=80 height=40 background-color="AccentColor" {border} border-color="#112233"
       view testId="literal" width=80 height=40 background-color="light-dark(#0088ff, #0091ff)" {border} border-color="#0088ff"
@@ -106,10 +108,15 @@ fn an_accent_role_marks_its_paint_and_the_same_literal_pair_does_not() {
     host.apply(&Op::Present);
     let mut paint = |name: &str| {
         let id = host.node(name);
-        host.scene.row::<Paint>(id).unwrap().0
+        let mask = host
+            .scene
+            .row::<exact_scene::BorderPattern>(id)
+            .map_or(0, |(p, _)| p.styles >> 27);
+        (host.scene.row::<Paint>(id).unwrap().0, mask)
     };
-    let (role, fill, literal) = (paint("role"), paint("fill"), paint("literal"));
-    assert_eq!((role.accent, fill.accent, literal.accent), (0b11111, 1, 0));
+    let (role, mask) = paint("role");
+    let (literal, plain) = paint("literal");
+    assert_eq!((mask, paint("fill").1, plain), (0b11111, 1, 0));
     assert_eq!(
         (literal.background_light, literal.background_dark),
         (role.background_light, role.background_dark)

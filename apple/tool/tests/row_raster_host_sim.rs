@@ -37,10 +37,11 @@ typedef struct {
     char text[128];
     uint32_t role;
     bool inert;
-    bool has_href;
-    bool has_gesture;
+    uint32_t side_table;
     uint32_t paint_table;
     ExactScenePaint paint;
+    uint32_t pattern_table;
+    ExactSceneBorderPattern pattern;
 } FakeNode;
 
 typedef struct {
@@ -116,21 +117,21 @@ void test_scene_set_node(
     }
 }
 
-void test_scene_set_side_flags(uint32_t id, bool has_href, bool has_gesture) {
-    if (id >= MAX_NODES) return;
-    g_scene.nodes[id].has_href = has_href;
-    g_scene.nodes[id].has_gesture = has_gesture;
+void test_scene_set_side(uint32_t id, uint32_t table) {
+    if (id < MAX_NODES) g_scene.nodes[id].side_table = table;
 }
 
 // `table` is SceneTable.paint, which is nonzero.
-void test_scene_set_paint(uint32_t id, uint32_t table, uint32_t background, uint32_t accent) {
+void test_scene_set_paint(uint32_t id, uint32_t table, uint32_t background, uint32_t pattern_table) {
     if (id >= MAX_NODES) return;
     FakeNode *fn = &g_scene.nodes[id];
     fn->paint_table = table;
     fn->paint.node = id;
     fn->paint.background_light = background;
     fn->paint.background_dark = background;
-    fn->paint.accent = accent;
+    fn->pattern_table = pattern_table;
+    fn->pattern.node = id;
+    fn->pattern.styles = 1u << 27;
 }
 
 void test_scene_commit_revision(uint64_t revision, uint32_t whole, const uint32_t *touched, size_t touched_count) {
@@ -310,32 +311,21 @@ const uint32_t *exact_snapshot_children(const void *s, uint32_t id, size_t *n) {
 const void *exact_snapshot_row(const void *s, uint32_t table, uint64_t key) {
     (void)s;
     if (key >= MAX_NODES || !g_scene.nodes[key].present) return NULL;
-    // SceneTable.href == 23, SceneTable.gesture == 24 in scene/tables/scene.json.
-    if (g_scene.nodes[key].has_href && (table == 17 || table == 23)) return &g_scene.dummy_side_row;
-    if (g_scene.nodes[key].has_gesture && (table == 24 || table == 33)) return &g_scene.dummy_side_row;
-    if (table != 0 && table == g_scene.nodes[key].paint_table) return &g_scene.nodes[key].paint;
+    const FakeNode *node = &g_scene.nodes[key];
+    if (!table) return NULL;
+    if (table == node->side_table) return &g_scene.dummy_side_row;
+    if (table == node->pattern_table) return &node->pattern;
+    if (table == node->paint_table) return &node->paint;
     return NULL;
 }
-// The fake scene places every node on whole points.
-const uint32_t *exact_snapshot_grid_update(
-    void *s, const void *r, double scale, const uint32_t *ids, size_t n, size_t *count
-) {
-    (void)s; (void)r; (void)scale; (void)ids; (void)n;
-    *count = 0;
-    return NULL;
-}
-ExactPixelRect exact_snapshot_pixel_rect(const void *s, int64_t parent, ExactPixelRect box) {
-    (void)s; (void)parent;
-    return box;
+static uint64_t table_bit(uint32_t table) {
+    return table ? (1ULL << (table < 63 ? table : 63)) : 0;
 }
 uint64_t exact_snapshot_node_table_mask(const void *s, uint32_t node) {
     (void)s;
     if (node >= MAX_NODES || !g_scene.nodes[node].present) return 0;
-    uint64_t mask = 0;
-    if (g_scene.nodes[node].has_href) mask |= (1ULL << 23);
-    if (g_scene.nodes[node].has_gesture) mask |= (1ULL << 24);
-    if (g_scene.nodes[node].paint_table) mask |= (1ULL << g_scene.nodes[node].paint_table);
-    return mask;
+    const FakeNode *n = &g_scene.nodes[node];
+    return table_bit(n->side_table) | table_bit(n->pattern_table) | table_bit(n->paint_table);
 }
 bool exact_snapshot_accepts_target(const void *s, uint32_t node, uint32_t generation) {
     (void)s; (void)node; (void)generation;
@@ -378,10 +368,10 @@ func test_scene_set_node(
   _ x: Float, _ y: Float, _ w: Float, _ h: Float,
   _ parent: Int64, _ role: UInt32, _ text: UnsafePointer<CChar>?
 )
-@_silgen_name("test_scene_set_side_flags")
-func test_scene_set_side_flags(_ id: UInt32, _ hasHref: Bool, _ hasGesture: Bool)
+@_silgen_name("test_scene_set_side")
+func test_scene_set_side(_ id: UInt32, _ table: UInt32)
 @_silgen_name("test_scene_set_paint")
-func test_scene_set_paint(_ id: UInt32, _ table: UInt32, _ background: UInt32, _ accent: UInt32)
+func test_scene_set_paint(_ id: UInt32, _ table: UInt32, _ background: UInt32, _ patternTable: UInt32)
 @_silgen_name("test_scene_commit_revision")
 func test_scene_commit_revision(
   _ revision: UInt64, _ whole: UInt32, _ touched: UnsafePointer<UInt32>?, _ count: Int
@@ -481,15 +471,14 @@ struct RowRasterHostSimTests {
       41, kind: .text, frame: CGRect(x: 16, y: 236, width: 358, height: 24),
       parent: 40, role: .text, text: "Link Row"
     )
-    // Verify raw table IDs match our C stub constants (17 = href, 33 = gesture? check via fallback).
-    test_scene_set_side_flags(41, true, false)
+    test_scene_set_side(41, SceneTable.href.rawValue)
 
     setNode(50, kind: .box, frame: CGRect(x: 0, y: 288, width: 390, height: 72), parent: 2)
     setNode(
       51, kind: .text, frame: CGRect(x: 16, y: 308, width: 358, height: 24),
       parent: 50, role: .text, text: "Swipe Row"
     )
-    test_scene_set_side_flags(51, false, true)
+    test_scene_set_side(51, SceneTable.gesture.rawValue)
 
     setNode(60, kind: .box, frame: CGRect(x: 0, y: 360, width: 390, height: 72), parent: 2)
     setNode(
@@ -503,7 +492,7 @@ struct RowRasterHostSimTests {
       63, kind: .text, frame: CGRect(x: 16, y: 452, width: 358, height: 24),
       parent: 62, role: .text, text: "Accent Fill"
     )
-    test_scene_set_paint(62, SceneTable.paint.rawValue, 0x0088ffff, 1)
+    test_scene_set_paint(62, SceneTable.paint.rawValue, 0x0088ffff, SceneTable.borderpattern.rawValue)
 
     setNode(3, kind: .box, flags: SceneFlag.scrolls | SceneFlag.scrollChanges, frame: .zero, parent: 1)
     setNode(4, kind: .box, flags: SceneFlag.scrolls, frame: .zero, parent: 1)
@@ -534,11 +523,11 @@ struct RowRasterHostSimTests {
     waitForTiles(1)
     check(test_scene_ack_calls() == 1 && test_scene_last_ack_revision() == 1, "revision 1 must ack, got calls=\(test_scene_ack_calls()) rev=\(test_scene_last_ack_revision())")
 
-    // 1. Fail-closed eligibility: rows 10, 20 & 60 rasterized; rows 30, 40, 50, 62 stayed native!
+    // A literal paint can rasterize. The sparse accent row requires a live view.
     let tiles = collectRasterHostViews(in: view)
     check(tiles.count == 3, "expected exactly 3 rasterized rows (10, 20 & 60), got \(tiles.count)")
     check(view.views[60] == nil && view.views[61] == nil, "literal painted row 60 must rasterize")
-    check(view.views[63] is UILabel, "accent painted row 62 MUST stay native to follow UIKit's tint")
+    check(view.views[63] is UILabel, "accent row 62 must stay native to follow UIKit's tint")
     check(view.views[10] == nil && view.views[11] == nil, "row 10 native views must be removed after tile install")
     check(view.views[20] == nil && view.views[21] == nil, "row 20 native views must be removed after tile install")
     check(view.views[31] is UILabel, "disqualified editable row 30 MUST stay native")
@@ -934,90 +923,6 @@ struct RowRasterHostSimTests {
 }
 "#;
 
-struct SimulatorLease {
-    udid: String,
-    booted_by_us: bool,
-}
-
-impl Drop for SimulatorLease {
-    fn drop(&mut self) {
-        if self.booted_by_us {
-            let _ = Command::new("xcrun")
-                .args(["simctl", "shutdown", &self.udid])
-                .output();
-        }
-    }
-}
-
-fn acquire_simulator() -> Option<SimulatorLease> {
-    let out = Command::new("xcrun")
-        .args(["simctl", "list", "devices", "available", "-j"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    let devices = json.get("devices")?.as_object()?;
-    let mut fallback_iphone: Option<String> = None;
-    for (runtime, list) in devices {
-        if !runtime.contains("iOS") {
-            continue;
-        }
-        let Some(arr) = list.as_array() else {
-            continue;
-        };
-        for dev in arr {
-            if !dev
-                .get("isAvailable")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            {
-                continue;
-            }
-            let Some(udid) = dev.get("udid").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let state = dev.get("state").and_then(|v| v.as_str()).unwrap_or("");
-            let name = dev.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            if state == "Booted" && name.contains("iPhone") {
-                return Some(SimulatorLease {
-                    udid: udid.to_owned(),
-                    booted_by_us: false,
-                });
-            }
-            if fallback_iphone.is_none() && name.contains("iPhone") {
-                fallback_iphone = Some(udid.to_owned());
-            }
-        }
-    }
-    let udid = fallback_iphone?;
-    let boot = Command::new("xcrun")
-        .args(["simctl", "boot", &udid])
-        .output()
-        .ok()?;
-    if !boot.status.success()
-        && !String::from_utf8_lossy(&boot.stderr)
-            .contains("Unable to boot device in current state: Booted")
-    {
-        return None;
-    }
-    let ready = Command::new("xcrun")
-        .args(["simctl", "bootstatus", &udid, "-b"])
-        .output()
-        .ok()?;
-    if !ready.status.success() {
-        let _ = Command::new("xcrun")
-            .args(["simctl", "shutdown", &udid])
-            .output();
-        return None;
-    }
-    Some(SimulatorLease {
-        udid,
-        booted_by_us: true,
-    })
-}
-
 fn build_simulator_binary(dir: &Path) -> Result<PathBuf> {
     let scene_swift = dir.join("Scene.swift");
     let links_swift = dir.join("Links.swift");
@@ -1028,7 +933,6 @@ fn build_simulator_binary(dir: &Path) -> Result<PathBuf> {
     let harness_swift = dir.join("Harness.swift");
     let bin = dir.join("row_raster_host_sim");
 
-    // The native catalogue carries the accent bits of a Paint row.
     fs::write(&scene_swift, exact_scene::NATIVE_SWIFT).map_err(|e| e.to_string())?;
     fs::write(dir.join("Scene.h"), exact_scene::NATIVE_C_HEADER).map_err(|e| e.to_string())?;
     fs::write(&links_swift, emit_row_raster_list_links(true)).map_err(|e| e.to_string())?;
@@ -1094,7 +998,6 @@ fn build_simulator_binary(dir: &Path) -> Result<PathBuf> {
         root().join("apple/row-raster/RowRasterPainter.swift"),
         root().join("apple/row-raster/RasterRowHostView.swift"),
         root().join("apple/row-raster/RowRasterHost.swift"),
-        root().join("apple/accent/AccentPaint.swift"),
         harness_swift,
     ];
 
@@ -1144,14 +1047,10 @@ fn row_raster_host_eligibility_swap_a11y_and_stale_restore_hold_on_simulator() -
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let bin = build_simulator_binary(tmp.path())?;
 
-    let Some(sim) = acquire_simulator() else {
-        eprintln!(
-            "no available iPhone Simulator runtime; verified iphonesimulator compilation only"
-        );
-        return Ok(());
-    };
+    let sim = exact_apple_tool::simulator::Simulator::named("row-raster")?;
+    eprintln!("Testing raster eligibility on {}", sim.id);
     let run = Command::new("xcrun")
-        .args(["simctl", "spawn", &sim.udid, bin.to_str().unwrap()])
+        .args(["simctl", "spawn", &sim.id, bin.to_str().unwrap()])
         .output()
         .map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&run.stdout);

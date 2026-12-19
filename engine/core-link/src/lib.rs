@@ -943,10 +943,10 @@ fn style_entries(
                         (F::Border(i), V::Role(role)) => {
                             format!("role(exact_core_plan::paint::PaintField::Border({i}), {role})")
                         }
-                        (F::Background, V::Pair(c)) => format!("background({c:?})"),
-                        (F::Border(i), V::Pair(c)) => format!("border({i}, {c:?})"),
-                        (F::Background, V::Accent(c)) => format!("accent_background({c:?})"),
-                        (F::Border(i), V::Accent(c)) => format!("accent_border({i}, {c:?})"),
+                        (F::Background, V::Accent(c)) if host == AdmissionHost::UIKit => format!("accent_background({c:?})"),
+                        (F::Border(i), V::Accent(c)) if host == AdmissionHost::UIKit => format!("accent_border({i}, {c:?})"),
+                        (F::Background, V::Pair(c) | V::Accent(c)) => format!("background({c:?})"),
+                        (F::Border(i), V::Pair(c) | V::Accent(c)) => format!("border({i}, {c:?})"),
                         (F::Border(i), V::Current) => format!("border_current({i})"),
                         (F::Fill, c @ (V::None | V::Current | V::Pair(_) | V::Role(_))) => {
                             format!("fill(exact_core_plan::paint::VectorColor::{c:?})")

@@ -1791,14 +1791,6 @@
     {
       "name": "Paint",
       "rows": "paints",
-      "native_fields": [
-        [
-          "accent",
-          "u32",
-          [0, 31],
-          "The pairs a role drawn in the accent supplied: the background (bit 0), then the top, right, bottom and left borders (bits 1 through 4). UIKit dims them with the tint of the view."
-        ]
-      ],
       "presented": true,
       "key": [
         "node"
@@ -4382,6 +4374,7 @@
     {
       "name": "BorderPattern",
       "rows": "border_patterns",
+      "accent_shift": 27,
       "presented": true,
       "key": [
         "node"
@@ -4398,7 +4391,7 @@
         ]
       ],
       "rules": {
-        "styles": "Low to high bytes carry the top, right, bottom and left kernel border style tags. Zero for a solid or absent side. Omit the row when all four are zero."
+        "styles": "Each byte starts with the pattern tag for one side in top, right, bottom, left order. Zero means solid or absent. Native layouts reserve bits 27 through 31 for the accent on the background and those four sides. Omit a zero word."
       }
     },
     {

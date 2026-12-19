@@ -152,8 +152,7 @@ pub struct PaintInputs<'a> {
     /// One plus the schema colour role of the background and each physical side.
     pub roles: [u8; 5],
     pub borders: [Option<[u32; 2]>; 4],
-    /// The pairs that stand for the accent: the background, then each physical side.
-    /// Only a native Paint row carries them.
+    /// Accent marks for the background, then each physical side.
     #[cfg(exact_native)]
     pub accent: u8,
     /// Zero for an absent declaration, otherwise one plus the schema enum.

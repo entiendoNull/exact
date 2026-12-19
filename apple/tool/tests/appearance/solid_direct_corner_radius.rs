@@ -100,13 +100,14 @@ final class Snapshot {
   var nodes: [UInt32: ExactSceneNode] = [:]
   var clips: [UInt32: ExactSceneClipRect] = [:]
   var paints: [UInt32: ExactScenePaint] = [:]
+  var accents: [UInt32: ExactSceneBorderPattern] = [:]
   var pattern: ExactSceneBorderPattern?
   func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     switch table {
     case .cliprect: return clips[id] as? T
     case .paint: return paints[id] as? T
-    case .borderpattern: return pattern?.node == id ? pattern as? T : nil
+    case .borderpattern: return (pattern?.node == id ? pattern : accents[id]) as? T
     default: return nil
     }
   }
@@ -310,7 +311,7 @@ fn border_patterns_paint_and_reset_on_a_retained_layer() {
 }
 
 #[test]
-#[ignore = "runs the production and seeded styles on a dedicated iOS simulator"]
+#[ignore = "runs the production and seeded styles on the pinned iOS simulator"]
 fn solid_direct_borderless_scene_box_preserves_corner_radius_with_w1_seed() {
     let style_src = fs::read_to_string(root().join("apple/swift/Style.swift")).unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -336,7 +337,7 @@ fn solid_direct_borderless_scene_box_preserves_corner_radius_with_w1_seed() {
     fs::write(&seeded_path, &seeded_style).unwrap();
     compile_swift(&[&seeded_path, &harness_path], &seeded_bin, false);
 
-    let sim = Simulator::fresh_named("solid-direct-radius").expect("owned simulator");
+    let sim = Simulator::named("solid-direct-radius").expect("pinned simulator");
     let run = |path: &Path| simctl(&["spawn", &sim.id, path.to_str().unwrap()]);
     let stdout = run(&bin).expect("a solid box keeps its rounded corners");
     assert!(
@@ -391,21 +392,16 @@ struct AccentPaintMain {
     var fill = ExactScenePaint()
     fill.background_light = 0x0088ffff
     fill.background_dark = 0x0091ffff
-    fill.accent = 1
-    // The same pair as a literal: the scene marks no accent.
-    var literal = fill
-    literal.accent = 0
     var bordered = fill
     bordered.top = 2; bordered.right = 2; bordered.bottom = 2; bordered.left = 2
     bordered.top_light = 0x0088ffff; bordered.top_dark = 0x0091ffff
     bordered.right_light = 0x0088ffff; bordered.right_dark = 0x0091ffff
     bordered.bottom_light = 0x0088ffff; bordered.bottom_dark = 0x0091ffff
     bordered.left_light = 0x0088ffff; bordered.left_dark = 0x0091ffff
-    bordered.accent = 0b11111
 
     var boxes: [UInt32: SceneBox] = [:]
     let rows: [(UInt32, ExactScenePaint, UIView)] = [
-      (1, fill, host), (2, bordered, host), (3, literal, host), (4, fill, sheet), (5, fill, host),
+      (1, fill, host), (2, bordered, host), (3, fill, host), (4, fill, sheet), (5, fill, host),
     ]
     for (id, paint, parent) in rows {
       let box = SceneBox(frame: CGRect(x: 0, y: CGFloat(id) * 50, width: 120, height: 40))
@@ -421,6 +417,10 @@ struct AccentPaintMain {
       node.height = 40
       s.nodes[id] = node
       s.paints[id] = paint
+      if id != 3 {
+        let mask: UInt32 = id == 2 ? 31 : 1
+        s.accents[id] = ExactSceneBorderPattern(node: id, styles: mask << 27)
+      }
       host.style(id)
     }
     let direct = { (id: UInt32) in boxes[id]!.layer.backgroundColor }
@@ -448,7 +448,7 @@ struct AccentPaintMain {
     check(bytes(host.layers[2]?.borderColor) == bright, "dismissal must restore the accent border")
 
     // A node that stops painting the accent leaves no marker and no longer dims.
-    s.paints[1] = literal
+    s.accents[1] = nil
     host.style(1)
     check(boxes[1]!.subviews.isEmpty, "a literal paint must drop the accent marker")
     host.tintAdjustmentMode = .dimmed
@@ -458,23 +458,28 @@ struct AccentPaintMain {
     // Glass moves a box's subviews into its effect view, where the marker hears the same tint.
     // Retiring that view takes the marker along, and the next style of the box attaches it again.
     host.tintAdjustmentMode = .automatic
-    let glass = UIView(frame: boxes[5]!.bounds)
-    boxes[5]!.subviews.forEach { glass.addSubview($0) }
+    let glass = UIVisualEffectView()
+    if #available(iOS 26, *) { glass.effect = UIGlassEffect() }
+    glass.frame = boxes[5]!.bounds
+    let marker = boxes[5]!.subviews.first
+    boxes[5]!.subviews.forEach { glass.contentView.addSubview($0) }
     boxes[5]!.addSubview(glass)
     host.style(5)
-    check(glass.subviews.count == 1, "a marker inside the box's effect view must stay there")
+    check(marker?.superview === glass.contentView, "a marker inside the box's effect view must stay there")
     glass.removeFromSuperview()
     host.style(5)
-    check(boxes[5]!.subviews.count == 1, "a reused box must attach its accent marker again")
+    check(boxes[5]!.subviews.first === marker, "a reused box must attach its accent marker again")
     host.tintAdjustmentMode = .dimmed
     check(dimmed(direct(5)), "a reattached marker missed the presentation")
 
     // A retained view can lose its paint entirely and later regain it.
+    let mark = s.accents.removeValue(forKey: 5)
     s.paints[5] = nil
     host.style(5)
     check(boxes[5]!.subviews.isEmpty, "a view without paint kept its accent marker")
     check(direct(5) == nil, "a view without paint kept its accent fill")
     s.paints[5] = fill
+    s.accents[5] = mark
     host.style(5)
     check(boxes[5]!.subviews.count == 1 && dimmed(direct(5)), "restoring paint missed the tint")
     host.tintAdjustmentMode = .automatic
@@ -487,7 +492,7 @@ struct AccentPaintMain {
 "#;
 
 #[test]
-#[ignore = "runs the production and seeded styles on a dedicated iOS simulator"]
+#[ignore = "runs the production and seeded styles on the pinned iOS simulator"]
 fn accent_paint_follows_the_tint_of_its_view_and_refuses_the_seed() {
     let style_src = fs::read_to_string(root().join("apple/swift/Style.swift")).unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -512,7 +517,7 @@ fn accent_paint_follows_the_tint_of_its_view_and_refuses_the_seed() {
         native,
     );
 
-    let sim = Simulator::fresh_named("accent-paint").expect("owned simulator");
+    let sim = Simulator::named("accent-paint").expect("pinned simulator");
     let run = |path: &Path| simctl(&["spawn", &sim.id, path.to_str().unwrap()]);
     let stdout = run(&bin).expect("an accent paint follows the tint of its view");
     assert!(

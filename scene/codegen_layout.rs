@@ -1,4 +1,4 @@
-use super::{list, native_fields, s, stored};
+use super::{list, s, stored};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -22,7 +22,9 @@ pub(super) struct Layout<'a> {
 impl<'a> Layout<'a> {
     fn new(row: &'a Value, native: bool, prior: &[Self]) -> Self {
         let name = s(row);
-        let fields = list(&row["fields"]).iter().chain(native_fields(row, native)).flat_map(stored);
+        let extra = row["native_fields"].as_array().filter(|_| native);
+        let fields =
+            list(&row["fields"]).iter().chain(extra.into_iter().flatten()).flat_map(stored);
         let (mut end, mut align) = (0_usize, 1);
         let mut padding = Vec::new();
         let mut placed = Vec::new();
@@ -112,7 +114,8 @@ pub(super) fn rust_catalogue<'a>(
     for row in rows {
         let name = s(row);
         w!(rust, "{module}::RecordLayout {{ name: {name:?}, stride: core::mem::size_of::<{name}>(), align: core::mem::align_of::<{name}>(), padding: {name}::LAYOUT_PADDING, fields: &[\n");
-        let fields = list(&row["fields"]).iter().chain(native_fields(row, native));
+        let extra = row["native_fields"].as_array().filter(|_| native);
+        let fields = list(&row["fields"]).iter().chain(extra.into_iter().flatten());
         for (field, ty, count) in fields.flat_map(stored) {
             let ty = super::rust_type(ty, count);
             w!(rust, "{module}::FieldLayout {{ name: {field:?}, offset: core::mem::offset_of!({name}, {field}), width: core::mem::size_of::<{ty}>() }},\n");
@@ -120,4 +123,22 @@ pub(super) fn rust_catalogue<'a>(
         w!(rust, "] }},\n");
     }
     w!(rust, "];\n");
+}
+
+/// The native mask occupies the spare bits above the last edge tag.
+pub(super) fn pattern_check(native: bool) -> String {
+    let (patterns, rule) = if native {
+        (
+            "(self.styles & ((1 << Self::ACCENT_SHIFT) - 1))",
+            "requires a pattern or accent and only valid edge tags",
+        )
+    } else {
+        ("self.styles", "must contain a dash or dot and no other patterns")
+    };
+    format!(
+        "if self.styles == 0 || {patterns}.to_le_bytes().into_iter().any(|byte| \
+         byte != 0 && !matches!(KernelBorderStyle::of(byte.into()), \
+         Some(KernelBorderStyle::Dashed | KernelBorderStyle::Dotted))) {{ \
+         return Err(\"BorderPattern.styles {rule}\".into()); }}\n"
+    )
 }
