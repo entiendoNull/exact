@@ -23,7 +23,7 @@ fn markdown_menu_links_only_for_source_editors() {
         (r#" markup="markdown" bind=body readonly=true"#, false),
         (r#" markup="markdown" value="Preview""#, false),
         (
-            " markup=\"markdown\" readonly=true\n    textarea bind=body aria-label=\"Plain\"",
+            " markup=\"markdown\" readonly=true\n      textarea bind=body aria-label=\"Plain\"",
             false,
         ),
         (r#" markup="markdown" bind=body disabled=true"#, false),
@@ -34,7 +34,7 @@ fn markdown_menu_links_only_for_source_editors() {
         (r#" markup=(styled ? "markdown" : "none") bind=body"#, true),
     ] {
         let plan = contract::compile(&format!(
-            "component App\n  state styled = true\n  state body = \"\"\n  view\n    textarea aria-label=\"Body\"{props}\n"
+            "component App\n  state styled = true\n  state body = \"\"\n  view\n    column\n      textarea aria-label=\"Body\"{props}\n"
         ))
         .unwrap();
         let textarea = crate::selection::textarea(&plan);
