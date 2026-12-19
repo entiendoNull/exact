@@ -1,6 +1,7 @@
 //! Pictures an app gives for the scene's images (LLP 1231 D9).
 mod support;
-use exact_linux::{Host, Key, Picture};
+use exact_linux::frame::{Clip, SQUARE};
+use exact_linux::{Frame, Host, Key, Picture, Rect};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -83,11 +84,13 @@ fn the_same_picture_fits_each_box_and_stays_inside_it() {
       image "scope" width=8 height=6 object-fit="scale-down" aria-label="Scale down"
       image "scope" width=2 height=4 object-fit="none" aria-label="None"
       image "scope" width=2 height=1 object-fit="scale-down" aria-label="Shrink"
+      column width=3 height=4 overflow="hidden"
+        image "scope" width=4 height=4 object-fit="cover" border-radius=2 aria-label="Round"
+      image "scope" width=4 height=4 border="1px solid red" border-radius=3 aria-label="Framed"
 "#,
     );
-    drawn.borrow_mut().next = Some(picture([
-        GREY, BLACK, BLACK, GREY, GREY, BLACK, BLACK, GREY,
-    ]));
+    let stripes = [GREY, BLACK, BLACK, GREY, GREY, BLACK, BLACK, GREY];
+    drawn.borrow_mut().next = Some(picture(stripes));
     let (black, grey, white) = (0x00_0000, 0x80_8080, 0xff_ffff);
     host.settle().unwrap();
     let frame = host.frame().unwrap();
@@ -100,6 +103,9 @@ fn the_same_picture_fits_each_box_and_stays_inside_it() {
     assert_eq!(row(12), [white; 4]);
     assert_eq!(row(13), [black, black, white, white]);
     assert_eq!(row(16), [grey, black, white, white]);
+    assert_eq!(row(17), [white, black, black, white]);
+    assert_eq!(row(18), [black, black, black, white]);
+    assert_eq!(row(23), [0xff0000, grey, black, black]);
 }
 
 #[test]
@@ -210,11 +216,6 @@ fn current_color_follows_each_image_through_a_change_of_ink() {
 
 #[test]
 fn clipped_picture_keeps_its_source_coordinates() {
-    use exact_linux::{
-        frame::{Clip, SQUARE},
-        Frame, Rect,
-    };
-
     let image = picture([
         BLACK, GREY, CLEAR, 0xff000080, GREY, CLEAR, BLACK, 0x008800ff,
     ]);
