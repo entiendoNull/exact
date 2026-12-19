@@ -814,7 +814,7 @@ pub fn uses_box_transform(plan: &Plan, node: &NodesRow, vector: bool) -> bool {
 /// string cannot establish which presenter owns the transform.
 /// Only product selection needs to prove that a key is always present.
 fn gesture_owner<const PRESENCE: bool>(plan: &Plan, node: &NodesRow) -> Option<DatasetKey> {
-    dataset_key::<PRESENCE>(plan, node, GESTURE)
+    dataset_key::<PRESENCE>(plan, node, GESTURE, None)
 }
 
 const GESTURE: &str = "exact-gesture";
@@ -825,9 +825,12 @@ pub fn uses_paragraph_links(plan: &Plan) -> bool {
         crate::selectable_text::<{ u32::MAX }>(plan, NodesId(i as u32))
             && node.bindings.iter().any(|id| {
                 let b = plan.binding(id);
-                b.kind == BindingKind::Prop && b.id == PropId::Markup as u16
+                b.kind == BindingKind::Prop
+                    && b.id == PropId::Markup as u16
+                    && crate::native_tables::literal_string(plan, b.expr) != Some("none")
             })
-            && dataset_key::<false>(plan, &node, MARKDOWN_LINKS) != Some(DatasetKey::Absent)
+            && dataset_key::<false>(plan, &node, MARKDOWN_LINKS, Some("true"))
+                != Some(DatasetKey::Absent)
     })
 }
 
@@ -835,6 +838,7 @@ fn dataset_key<const PRESENCE: bool>(
     plan: &Plan,
     node: &NodesRow,
     key: &str,
+    expected: Option<&str>,
 ) -> Option<DatasetKey> {
     let mut datasets = node
         .bindings
@@ -847,16 +851,15 @@ fn dataset_key<const PRESENCE: bool>(
     if datasets.next().is_some() {
         return None;
     }
-    if let Some(id) = crate::direct(&plan.code_at(dataset.expr), Opcode::Str) {
-        return Some(
-            if exact_core_eval::native_props::string_property(plan.str(StrId(id)), key).is_some() {
-                DatasetKey::Present
-            } else {
-                DatasetKey::Absent
-            },
-        );
+    if let Some(json) = crate::native_tables::literal_string(plan, dataset.expr) {
+        let value = exact_core_eval::native_props::string_property(json, key);
+        return Some(if value.is_some_and(|v| expected.is_none_or(|e| e == v)) {
+            DatasetKey::Present
+        } else {
+            DatasetKey::Absent
+        });
     }
-    dataset_expression::<PRESENCE>(plan, node.arm, dataset.expr, key)
+    dataset_expression::<PRESENCE>(plan, node.arm, dataset.expr, key, expected)
 }
 
 pub fn pane_layout(dataset: &str) -> Option<String> {
@@ -884,11 +887,12 @@ fn dataset_expression<const PRESENCE: bool>(
     arm: Option<exact_plan::ArmsId>,
     code: exact_plan::Code,
     key: &str,
+    expected: Option<&str>,
 ) -> Option<DatasetKey> {
     use exact_plan::{bytecode::instructions_of, Opcode as Op, Stdlib, TypeKind, TypesId};
     #[derive(Clone, Copy, PartialEq)]
     enum Input {
-        Literal(bool),
+        Literal(StrId),
         Present,
         Optional,
     }
@@ -941,14 +945,15 @@ fn dataset_expression<const PRESENCE: bool>(
                 }
                 let mut found = DatasetKey::Absent;
                 for pair in stack.chunks_exact(2) {
-                    let Literal(key) = pair[0] else { return None };
-                    if key && found != DatasetKey::Present {
-                        found = if pair[1] == Optional {
-                            DatasetKey::Optional
-                        } else {
-                            DatasetKey::Present
-                        };
+                    let Literal(name) = pair[0] else { return None };
+                    if plan.str(name) != key || found == DatasetKey::Present {
+                        continue;
                     }
+                    found = match (expected, pair[1]) {
+                        (Some(value), Literal(id)) if plan.str(id) != value => continue,
+                        (_, Optional) => DatasetKey::Optional,
+                        _ => DatasetKey::Present,
+                    };
                 }
                 return Some(found);
             }
@@ -1025,7 +1030,7 @@ fn dataset_expression<const PRESENCE: bool>(
         let start = stack.len().checked_sub(pop)?;
         stack.truncate(start);
         stack.push(match op.op {
-            Op::Str if joins.is_empty() => Literal(plan.str(StrId(id as u32)) == key),
+            Op::Str if joins.is_empty() => Literal(StrId(id as u32)),
             Op::Str | Op::Bool | Op::Number | Op::Some | Op::Concat => Present,
             Op::LoadSlot if PRESENCE && scalar(plan.type_(plan.slots.get(id)?.ty).kind) => Present,
             Op::LoadItem | Op::LoadBound | Op::LoadIndex

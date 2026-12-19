@@ -494,20 +494,28 @@ fn textarea_selection_links_only_for_an_observed_editor() {
 #[test]
 fn selectable_paragraph_only_links_the_native_reader_when_needed() {
     let config = MacosAppConfig::defaults_for("Reader");
-    for (view, on) in [
+    for (view, on, linked) in [
         (
             r#"text "Read" markup="markdown" user-select="text" data-markdown-links="true""#,
             true,
+            true,
+        ),
+        (
+            r#"text "Read" markup="markdown" user-select="text" data-markdown-links="false""#,
+            true,
+            false,
         ),
         (
             r#"text "Read" markup="markdown" user-select="text" data-topic="map""#,
             true,
+            false,
         ),
-        ("text \"Read\" user-select=\"none\"", false),
-        ("text \"Read\" user-select=\"text\"", true),
-        ("text \"Read\" tabindex=0 user-select=\"none\"", false),
+        (r#"text "Read" user-select="none""#, false, false),
+        (r#"text "Read" user-select="text""#, true, false),
+        (r#"text "Read" tabindex=0 user-select="none""#, false, false),
         (
             "column user-select=\"none\":\n      button:\n        text \"Go\"",
+            false,
             false,
         ),
     ] {
@@ -526,7 +534,7 @@ fn selectable_paragraph_only_links_the_native_reader_when_needed() {
             assert_eq!(links.contains("text.enabledTextCheckingTypes = 0"), on);
             assert_eq!(
                 links.contains("SceneTable.paragraphlinks"),
-                view.contains("data-markdown-links"),
+                linked,
                 "{view}"
             );
             assert_eq!(links.contains("content.textStorage = NSTextStorage("), on);
