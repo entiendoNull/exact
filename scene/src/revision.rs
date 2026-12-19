@@ -49,6 +49,30 @@ pub trait Visit {
     fn side<R: Side>(&mut self);
 }
 
+/// Visit only the tables the selected projection can populate.
+fn published_sides(visitor: &mut impl Visit) {
+    if cfg!(exact_text_root) {
+        visitor.side::<Text>();
+    } else {
+        each_side(visitor);
+    }
+}
+
+impl Sides {
+    #[doc(hidden)]
+    pub fn has_published_rows(&self) -> bool {
+        struct AnySide<'a>(&'a Sides, bool);
+        impl Visit for AnySide<'_> {
+            fn side<S: Side>(&mut self) {
+                self.1 = self.1 || !S::of(self.0).is_empty();
+            }
+        }
+        let mut any = AnySide(self, false);
+        published_sides(&mut any);
+        any.1
+    }
+}
+
 impl Header {
     /// A quick test for changed tables. Bit 63 covers every table numbered 63 or
     /// higher. The typed row arrays and removal records retain the exact identity.
@@ -140,8 +164,10 @@ fn encode_nodes_only<'a>(
     Ok(r)
 }
 
-/// Pack records and arenas from an item iterator.
-fn encode_iter<'a>(
+/// Pack the rows selected by the scene producer or the engine publisher.
+/// Borrow the items so counting their children can repeat the walk without copying them.
+#[doc(hidden)]
+pub fn encode_iter<'a>(
     header: Header,
     roots: &[u32],
     items: impl ExactSizeIterator<Item = &'a Item> + Clone,
@@ -150,7 +176,7 @@ fn encode_iter<'a>(
 ) -> Refused<Revision> {
     let mut r = encode_nodes_only(header, roots, items, removals)?;
     let mut feed = sides::Feed(&mut r, sides, Ok(()));
-    each_side(&mut feed);
+    published_sides(&mut feed);
     feed.2?;
     Ok(r)
 }

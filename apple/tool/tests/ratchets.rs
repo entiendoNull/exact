@@ -148,22 +148,21 @@ fn fixed_text_release_omits_unused_engine_links() -> Result<()> {
     })?;
     let map = product_link_map(&product)?;
     check_collection_window("hello", &product, &map)?;
-    let live = ledger::live_symbols(&map)?;
-    for symbol in ["splice_batches", "coalesce_splices_batches", "remove_gone"] {
-        assert!(
-            !live
+    for name in ledger::live_symbols(&map)? {
+        let name = String::from_utf8_lossy(name);
+        let tree_edit = ["splice_batches", "coalesce_splices_batches", "remove_gone"]
+            .iter()
+            .any(|symbol| name.contains(symbol));
+        let placed = name.contains("producer") && name.contains("Placed");
+        let all_tables = name.contains("each_side")
+            && ["Feed", "DiffEncode", "AnySide"]
                 .iter()
-                .any(|name| String::from_utf8_lossy(name).contains(symbol)),
-            "fixed text retained {symbol}"
+                .any(|visitor| name.contains(visitor));
+        assert!(
+            !(tree_edit || placed || all_tables),
+            "fixed text retained {name}"
         );
     }
-    assert!(
-        !live.iter().any(|name| {
-            let name = String::from_utf8_lossy(name);
-            name.contains("each_side") && name.contains("publisher")
-        }),
-        "fixed text publisher visits every side table"
-    );
     let text = build::catalogue_archive(false, "rust", "session")?;
     catalogue_engine(&archive_symbols(&text), TEXT_ENGINE)?;
     for group in [
