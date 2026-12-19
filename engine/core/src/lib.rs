@@ -1123,6 +1123,7 @@ impl CoreSession {
             ) => {
                 self.reserve_select_value(*id, value.as_ref())?;
             }
+            Write::Remove(_) if cfg!(exact_text_root) => return Err(CoreFault::InvalidPlan),
             Write::Remove(id) => self.unmount_node(*id, None)?,
             Write::Create(..) | Write::Property(..) => {}
         }

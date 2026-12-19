@@ -160,12 +160,13 @@ fn fixed_text_release_omits_unused_engine_links() -> Result<()> {
         .any(|symbol| name.contains(symbol));
         let placed = name.contains("producer") && name.contains("Placed");
         let staged = name.contains("publication") && name.contains("Staged");
+        let unmount = name.contains("CollectionGroup") && name.contains("get_mut");
         let all_tables = name.contains("each_side")
             && ["Feed", "DiffEncode", "publisher"]
                 .iter()
                 .any(|visitor| name.contains(visitor));
         assert!(
-            !(unused || placed || staged || all_tables),
+            !(unused || placed || staged || unmount || all_tables),
             "fixed text retained {name}"
         );
     }
