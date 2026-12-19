@@ -394,6 +394,11 @@ test "dropped after refusal":
     for (_, messages) in &rows[..2] {
         assert_eq!(messages.len(), 1);
         assert!(messages[0].contains("derive `rows`"), "{messages:?}");
+        assert!(
+            messages[0].contains("IterationLimit { pc: "),
+            "{messages:?}"
+        );
+        assert!(messages[0].contains("65,536 list steps"), "{messages:?}");
     }
     assert_eq!(rows[2].1, ["the Contract test's Tap was refused"]);
 }
