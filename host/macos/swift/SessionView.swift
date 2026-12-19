@@ -868,7 +868,10 @@ final class SessionView: SessionViewBase {
           if op == "shortcut" { return parts.count >= 2 && dispatchAppShortcutSpec(self, parts[1]) }
           guard let id = targetId() else { return false }
           switch op {
-          case "press": timed { _ = performAccessiblePress(id) }
+          case "press":
+            let start = CFAbsoluteTimeGetCurrent()
+            guard performAccessiblePress(id) else { return false }
+            timingsMs.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
           case "submit": timed { deliverAppFieldSubmit(self, id) }
           case "type":
             guard let session, let snapshot, let node = snapshot.node(id) else { return false }
