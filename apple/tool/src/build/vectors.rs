@@ -1,30 +1,6 @@
 //! Vector data is baked before linking; only a reached SVG selects either archive.
 use super::*;
-#[cfg(any(unix, test))]
-pub(super) fn archive_recipes(simulator: bool) -> Vec<Vec<String>> {
-    let target = catalogue::target(simulator);
-    let mut recipes = Vec::new();
-    for suffix in ["", "-typography", "-native", "-admission"] {
-        for images in ["", "-images"] {
-            let catalogue = format!("rust-vectors{suffix}{images}");
-            let mut flags = Vec::new();
-            catalogue_flags(&mut flags, &catalogue, false);
-            if !images.is_empty() {
-                flags.extend(["--cfg", "exact_vector_images"]);
-            }
-            for package in [
-                "exact-apple-vectors",
-                "exact-apple-image-reports",
-                "exact-apple-images-shown",
-            ] {
-                let mut args = rust_archive_args(target, &catalogue, package);
-                push_rustflags(&mut args, &flags);
-                recipes.push(args);
-            }
-        }
-    }
-    recipes
-}
+
 pub(super) fn swift(
     out: &Path,
     sdk: &str,

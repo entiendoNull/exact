@@ -73,32 +73,67 @@ fn both_sdk_catalogues_declare_fifty_archives() {
 
 #[cfg(any(unix, test))]
 fn archive_recipes(simulator: bool) -> Vec<Vec<String>> {
-    let mut recipes = vectors::archive_recipes(simulator);
+    let mut recipes = Vec::new();
     let target = catalogue::target(simulator);
-    for catalogue in ["rust-native", "rust-admission", "rust-typography", "rust"] {
-        for package in [
-            "transport",
+    let mut add = |catalogue: &str, packages: &[&str]| {
+        let mut flags = Vec::new();
+        catalogue_flags(&mut flags, catalogue, false);
+        if catalogue.ends_with("-images") {
+            flags.extend(["--cfg", "exact_vector_images"]);
+        }
+        for &package in packages {
+            let mut args = rust_archive_args(target, catalogue, &format!("exact-apple-{package}"));
+            if catalogue == "rust" && package == "session" {
+                let mut fixed = Vec::new();
+                for cfg in ["exact_core_product", "exact_core_no_std", "exact_text_root"] {
+                    fixed.extend(["--cfg", cfg]);
+                }
+                push_rustflags(&mut args, &fixed);
+            } else {
+                push_rustflags(&mut args, &flags);
+            }
+            push_rustflags(&mut args, &["--cfg", "exact_literal_timers"]);
+            recipes.push(args);
+        }
+    };
+    let vectors = ["vectors", "image-reports", "images-shown"];
+    for suffix in ["", "-typography", "-native", "-admission"] {
+        let catalogue = format!("rust-vectors{suffix}");
+        add(&catalogue, &vectors);
+        add(&format!("{catalogue}-images"), &vectors);
+    }
+    let native = [
+        "transport",
+        "session",
+        "images",
+        "inputs",
+        "image-reports",
+        "shown",
+        "images-shown",
+    ];
+    add("rust-native", &native);
+    add("rust-admission", &native);
+    add(
+        "rust-typography",
+        &[
             "session",
             "images",
-            "inputs",
             "image-reports",
             "shown",
             "images-shown",
-        ] {
-            if catalogue == "rust-typography" && matches!(package, "transport" | "inputs") {
-                continue;
-            }
-            let mut args = rust_archive_args(target, catalogue, &format!("exact-apple-{package}"));
-            let mut flags = Vec::new();
-            catalogue_flags(&mut flags, catalogue, false);
-            if catalogue == "rust" && package == "session" {
-                for cfg in ["exact_core_product", "exact_core_no_std", "exact_text_root"] {
-                    flags.extend(["--cfg", cfg]);
-                }
-            }
-            push_rustflags(&mut args, &flags);
-            recipes.push(args);
-        }
-    }
+        ],
+    );
+    add(
+        "rust",
+        &[
+            "images",
+            "inputs",
+            "transport",
+            "session",
+            "image-reports",
+            "shown",
+            "images-shown",
+        ],
+    );
     recipes
 }

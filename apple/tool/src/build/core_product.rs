@@ -78,6 +78,7 @@ pub(super) struct Selected {
     wall_clock: bool,
     pub(super) button_metrics: bool,
     root_settings: bool,
+    timer_delays: bool,
     links: Option<String>,
 }
 
@@ -232,6 +233,10 @@ impl Selected {
         manifest: &serde_json::Value,
         standalone: bool,
     ) -> std::result::Result<(), String> {
+        self.timer_delays = plan.has_timer_delays();
+        if standalone && self.timer_delays && self.own.is_none() {
+            self.own = Some(Own::Core);
+        }
         self.button_metrics = super::button_metrics::sized(plan);
         let per_app = standalone && !matches!(self.own, Some(Own::Seed | Own::DynamicCore));
         self.audio = crate::admit::audio(plan, manifest, per_app)?;
@@ -445,7 +450,7 @@ impl Selected {
             && !self.packages.selected()
             && !self.delivery_check
             && exact_core_plan::plain_text_root(plan)
-            && plan.populated_tables_mask() & !exact_core_plan::TEXT_ROOT_TABLES == 0;
+            && plan.populated_tables_mask() & !exact_plan::input::TEXT_ROOT_TABLES == 0;
         if self.text_root {
             "session"
         } else {
@@ -663,6 +668,7 @@ impl Selected {
             wall_clock: self.wall_clock,
             button_metrics: self.button_metrics,
             root_settings: self.root_settings,
+            timer_delays: self.timer_delays,
             ..Default::default()
         }
     }
@@ -850,6 +856,7 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         flags.extend(["--cfg", SELECTS]);
         for (enabled, flag) in [
             (plan.delivery_check, "exact_delivery_check"),
+            (!plan.timer_delays, "exact_literal_timers"),
             (plan.button_metrics, "exact_button_metrics"),
             (plan.select_control, "exact_select_control"),
             (plan.key_routes, "exact_key_routes"),
@@ -1041,6 +1048,7 @@ pub struct CoreArchivePlan {
     pub wall_clock: bool,
     pub button_metrics: bool,
     pub root_settings: bool,
+    pub timer_delays: bool,
     pub mac_store: Option<PathBuf>,
     pub mac_store_package: Option<mac_store::Package>,
     /// Names of app calls routed to the native store.

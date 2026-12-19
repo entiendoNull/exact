@@ -4,6 +4,7 @@ use exact_schema::metrics;
 use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(exact_literal_timers)");
     println!("cargo:rustc-check-cfg=cfg(exact_button_metrics)");
     println!("cargo:rustc-check-cfg=cfg(exact_core_product)");
     println!("cargo:rustc-check-cfg=cfg(exact_text_root)");
@@ -61,18 +62,15 @@ fn main() {
         (h * 64.) as i32
     )
     .unwrap();
-    let mark = metrics::length_in(exact_schema::metric::MARK_SIZE, Web, 16., 16.).unwrap_or(13.);
-    let sw_w = metrics::length_in(exact_schema::metric::SWITCH_WIDTH, Web, 16., 16.).unwrap_or(38.);
-    let sw_h =
-        metrics::length_in(exact_schema::metric::SWITCH_HEIGHT, Web, 16., 16.).unwrap_or(22.);
-    let range_h =
-        metrics::length_in(exact_schema::metric::RANGE_HEIGHT, Web, 16., 16.).unwrap_or(16.);
     let to_u = |v: f32| (v * 64. + 0.5) as i32;
+    let web = |id, fallback| metrics::length_in(id, Web, 16., 16.).unwrap_or(fallback);
+    use exact_schema::metric::{MARK_SIZE, RANGE_HEIGHT, SWITCH_HEIGHT, SWITCH_WIDTH};
+    let mark = web(MARK_SIZE, 13.);
     let controls = [
-        [mark, mark],      // Checkbox and radio
-        [sw_w, sw_h],      // Switch
-        [46., 36.],        // Select
-        [129., range_h],   // Range
+        [mark, mark], // Checkbox and radio
+        [web(SWITCH_WIDTH, 38.), web(SWITCH_HEIGHT, 22.)],
+        [46., 36.], // Select
+        [129., web(RANGE_HEIGHT, 16.)],
         [347., 25.],       // File
         [164., 36.],       // Date
         [131.796_88, 36.], // Time
