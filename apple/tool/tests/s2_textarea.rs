@@ -727,6 +727,12 @@ struct TextAreaProbeMain {
     let actions = menu()?.children
     check(actions?.first?.title == "Copy", "system actions must survive")
     let formats = (actions?.last as? UIMenu)?.children.compactMap { $0 as? UIAction } ?? []
+    for range in [
+      NSRange(location: NSNotFound, length: 1), NSRange(location: 3, length: -1),
+      NSRange(location: Int(UInt32.max) - 1, length: 2),
+    ] {
+      check(runMarkdown("text", range, "selection") == nil, "invalid Markdown range")
+    }
     check(formats.first { $0.title == "Bold" }?.state == .on, "active format was lost")
     check(!formats.contains { $0.title == "Inline Code" }, "unavailable command was offered")
     sourceEditor.delegate = nil
