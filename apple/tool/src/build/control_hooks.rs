@@ -170,7 +170,7 @@ impl SwiftHooks {
 }
 
 pub(crate) fn markdown_source(plan: &exact_plan::Plan, textarea: bool, reloadable: bool) -> bool {
-    textarea && (reloadable || crate::selection::markdown_editor(plan))
+    textarea && (reloadable || crate::selection::markdown_menu(plan))
 }
 
 pub(crate) fn link_markdown(

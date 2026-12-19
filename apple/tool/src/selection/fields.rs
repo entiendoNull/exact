@@ -74,9 +74,36 @@ pub fn search_field(plan: &Plan) -> bool {
     })
 }
 
+fn markdown_fields(plan: &Plan) -> impl Iterator<Item = exact_plan::NodesRow> + '_ {
+    plan.nodes.iter().filter(|node| {
+        node.node_type == NodeType::TextInput as u8
+            && crate::admit::last_prop(plan, node, PropId::Markup)
+                .is_some_and(|b| literal_string(plan, b.expr) != Some("none"))
+    })
+}
+
+/// AppKit also styles read-only previews.
 pub fn markdown_editor(plan: &Plan) -> bool {
-    field_property(plan, PropId::Markup, |b| {
-        literal_string(plan, b.expr) != Some("none")
+    markdown_fields(plan).next().is_some()
+}
+
+pub(crate) fn markdown_menu(plan: &Plan) -> bool {
+    use exact_plan::{EventKind, Opcode as Op, Value};
+    markdown_fields(plan).any(|node| {
+        let prop = |id| crate::admit::last_prop(plan, &node, id);
+        let literal = |b| exact_core_plan::literal_value(plan, &b);
+        let blocked = |id| prop(id).and_then(literal) == Some(Value::Bool(true));
+        if blocked(PropId::Disabled) || blocked(PropId::Inert) {
+            return false;
+        }
+        if let Some(b) = prop(PropId::Editable) {
+            // Contract lowers readonly to editable = !readonly.
+            let readonly = [Op::Bool as u8, 1, Op::Not as u8, Op::Return as u8];
+            return literal(b) != Some(Value::Bool(false)) && plan.code_at(b.expr) != readonly;
+        }
+        node.handlers
+            .iter()
+            .any(|id| matches!(plan.handler(id).event, EventKind::Input | EventKind::Change))
     })
 }
 

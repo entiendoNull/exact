@@ -114,14 +114,21 @@ struct ExactSceneFieldInsets { let top, right, bottom, left: Float }
 func exact_mac_markdown(
   _: UnsafePointer<CChar>, _: Int, _ start: UInt32, _ end: UInt32, _ command: String, _: String
 ) -> UnsafeMutablePointer<CChar>? {
-  if start == 4, end == 6, command == "newline" {
+  switch (command, start, end) {
+  case ("selection", 2, 5), ("selection", 1, 5):
+    return strdup("{\"formats\":\"\",\"unavailable\":\"code\"}")
+  case ("selection", 4, 7), ("selection", 3, 7):
+    return strdup("{\"formats\":\"bold\",\"unavailable\":\"\"}")
+  case ("bold", 2, 5):
+    return strdup("{\"replacements\":[[2,2,\"**\"],[5,5,\"**\"]],\"selection\":[4,7]}")
+  case ("bold", 1, 5):
+    return strdup("{\"replacements\":[[1,1,\"**\"],[5,5,\"**\"]],\"selection\":[3,7]}")
+  case ("newline", 4, 6):
     return strdup("{\"selection\":[3,3],\"replacements\":[[2,8,\"\\n\"]]}")
-  }
-  if start == 7, end == 7, command == "paragraph" {
+  case ("paragraph", 7, 7):
     return strdup("{\"selection\":[9,9],\"replacements\":[[7,7,\"\\n\\n\"]]}")
+  default: return nil
   }
-  guard start == 3, end == 7, command == "selection" else { return nil }
-  return strdup("{\"formats\":\"bold\",\"unavailable\":\"code\"}")
 }
 func exact_mac_markdown_free(_ result: UnsafeMutablePointer<CChar>) { free(result) }
 
@@ -648,12 +655,16 @@ struct TextAreaProbeMain {
       "IME markedTextRange != nil MUST block engine overwrite during composition; got \(String(describing: area.text))"
     )
     // Ending composition via unmarkText + selection change releases the postponed engine value.
-    area.unmarkText()
-    host.textViewDidChangeSelection(area)
-    let deadline = Date().addingTimeInterval(2)
-    while host.composingFields[2] != nil && Date() < deadline {
-      RunLoop.main.run(mode: .default, before: deadline)
+    func endComposition(_ editor: UITextView) {
+      editor.unmarkText()
+      host.textViewDidChangeSelection(editor)
+      let deadline = Date().addingTimeInterval(2)
+      while host.composingFields[UInt32(editor.tag)] != nil && Date() < deadline {
+        RunLoop.main.run(mode: .default, before: deadline)
+      }
+      check(host.composingFields[UInt32(editor.tag)] == nil, "composition did not settle")
     }
+    endComposition(area)
     check(
       area.text == "EngineOverwrite",
       "after IME composition ends, postponed engine value must settle; got \(String(describing: area.text))"
@@ -721,32 +732,100 @@ struct TextAreaProbeMain {
       flags: SceneFlag.editable | SceneFlag.fieldMultiline | SceneFlag.fieldPolicy
         | SceneFlag.fieldComputed | SceneFlag.fieldInput
     )
-    sourceEditor.text = "🎵 note"
-    let word = NSRange(location: 3, length: 4)
+    let originalSource = "chapter"
+    s.texts[4] = originalSource
+    host.fieldFace(4)
+    check(sourceEditor.becomeFirstResponder(), "source editor did not focus")
+    let word = NSRange(2..<5)
     sourceEditor.selectedRange = word
-    let system = UIAction(title: "Copy") { _ in }
+    let suggested = [UIAction(title: "Cut") { _ in }, UIAction(title: "Copy") { _ in }]
     func menu() -> UIMenu? {
-      host.textView(sourceEditor, editMenuForTextIn: word, suggestedActions: [system])
+      let range = sourceEditor.selectedRange
+      if #available(iOS 26.0, *) {
+        let ranges = sourceEditor.selectedRanges.map { NSValue(range: $0) }
+        return host.textView(sourceEditor, editMenuForTextInRanges: ranges, suggestedActions: suggested)
+      }
+      return host.textView(sourceEditor, editMenuForTextIn: range, suggestedActions: suggested)
     }
     check(menu() == nil, "plain textarea gained a format menu")
     s.hints[4] = ExactSceneFieldHints(markdown: 1)
-    let actions = menu()?.children
-    check(actions?.first?.title == "Copy", "system actions must survive")
-    let formats = (actions?.last as? UIMenu)?.children.compactMap { $0 as? UIAction } ?? []
+    let actions = menu()?.children ?? []
+    print("Menu", actions.map { $0.title })
+    check(actions.map { $0.title } == ["Cut", "Copy", "Format"], "system actions must survive")
+    func bold(_ actions: [UIMenuElement]) -> UIAction {
+      let formats = (actions.last as? UIMenu)?.children.compactMap { $0 as? UIAction } ?? []
+      return formats.first { $0.title == "Bold" }!
+    }
+    let formats = (actions.last as? UIMenu)?.children ?? []
     for range in [
       NSRange(location: NSNotFound, length: 1), NSRange(location: 3, length: -1),
       NSRange(location: Int(UInt32.max) - 1, length: 2),
     ] {
       check(runMarkdown("text", range, "selection") == nil, "invalid Markdown range")
     }
-    check(formats.first { $0.title == "Bold" }?.state == .on, "active format was lost")
     check(!formats.contains { $0.title == "Inline Code" }, "unavailable command was offered")
+    let command = bold(actions)
+    check(command.state == .off, "unformatted text marked bold")
+    let sender = UIControl()
+    let beforeFormat = g_posted_texts.count
+    if #available(iOS 26.0, *) {
+      let split = [NSRange(2..<3), NSRange(4..<5)]
+      sourceEditor.selectedRanges = split
+      print("Split", sourceEditor.selectedRanges, sourceEditor.selectedRange)
+      check(sourceEditor.selectedRanges == split && sourceEditor.selectedRange == word, "selection did not split")
+      check(menu() == nil, "multiple selections gained a format menu")
+      s.hints[4] = ExactSceneFieldHints(markdown: 2)
+      check(sourceEditor.keyCommands?.contains { $0.input == "\r" && $0.modifierFlags == .shift } != true,
+            "a split selection claimed Shift-Return")
+      s.hints[4] = ExactSceneFieldHints(markdown: 1)
+      sender.sendAction(command)
+      print("After saved Bold", sourceEditor.textInputText, "posts", g_posted_texts.count - beforeFormat)
+      check(sourceEditor.text == originalSource, "stale command formatted an unselected gap")
+      sourceEditor.selectedRange = word
+    }
     sourceEditor.delegate = nil
     check(menu() == nil, "detached source editor permitted a command")
     sourceEditor.delegate = host
+    s.nodes[4]!.generation += 1
+    sender.sendAction(command)
+    check(sourceEditor.text == originalSource, "old menu edited another generation")
+    s.nodes[4]!.generation -= 1
+    sourceEditor.text = "section"
+    sourceEditor.selectedRange = word
+    sender.sendAction(command)
+    check(sourceEditor.text == "section", "old menu edited different source")
+    sourceEditor.text = originalSource
+    sourceEditor.selectedRange = word
     s.inertIds.insert(4)
     check(menu() == nil, "inert source editor permitted a command")
+    sender.sendAction(command)
+    check(g_posted_texts.count == beforeFormat && sourceEditor.text == originalSource,
+      "refused formatting changed the field")
     s.inertIds.remove(4)
+    func applyBold(_ action: UIAction, _ expected: String, _ selection: NSRange) {
+      let original = sourceEditor.textInputText
+      let before = g_posted_texts.count
+      sender.sendAction(action)
+      print("Bold", original, "=>", sourceEditor.textInputText, sourceEditor.selectedRange, "posts", g_posted_texts.count - before)
+      check(sourceEditor.text == expected && sourceEditor.selectedRange == selection,
+        "formatting lost the source or selection")
+      check(g_posted_texts.count == before + 1 && g_posted_texts.last?.1 == expected,
+        "formatting must deliver one complete edit")
+      check(bold(menu()!.children).state == .on, "active format was lost")
+      sourceEditor.undoManager?.undo()
+      print("Undo", sourceEditor.textInputText)
+      check(sourceEditor.text == original, "undo must remove both delimiters")
+    }
+    applyBold(command, "ch**apt**er", NSRange(4..<7))
+    sourceEditor.text = "ab🌊cd"
+    sourceEditor.selectedRange = NSRange(1..<5)
+    applyBold(bold(menu()!.children), "a**b🌊c**d", NSRange(3..<7))
+    sourceEditor.text = originalSource
+    sourceEditor.selectedRange = word
+    sourceEditor.setMarkedText("apt", selectedRange: NSRange(0..<3))
+    check(sourceEditor.markedTextRange != nil && menu() == nil, "composition gained a format menu")
+    endComposition(sourceEditor)
+    sourceEditor.selectedRange = word
     sourceEditor.isEditable = false
     check(menu() == nil, "read-only source editor permitted a command")
     sourceEditor.isEditable = true
@@ -776,13 +855,19 @@ struct TextAreaProbeMain {
     s.hints[4] = ExactSceneFieldHints(markdown: 1)
     sourceEditor.text = "A **🌊** B"
     sourceEditor.selectedRange = NSRange(location: 4, length: 2)
+    sourceEditor.undoManager?.removeAllActions()
     let beforeReturn = g_posted_texts.count
     sourceEditor.insertText("\n")
     check(sourceEditor.text == "A \n B", "Return left literal delimiters")
     check(sourceEditor.selectedRange == NSRange(location: 3, length: 0), "Return lost its caret")
     check(g_posted_texts.count == beforeReturn + 1, "Return must be one native edit")
+    sourceEditor.undoManager?.undo()
+    check(sourceEditor.text == "A **🌊** B", "Undo must restore both delimiters")
+    sourceEditor.undoManager?.redo()
+    check(sourceEditor.text == "A \n B", "Redo must remove both delimiters")
     host.settleFields()
     check(sourceEditor.resignFirstResponder(), "Markdown editor did not blur")
+    sourceEditor.removeFromSuperview()
 
     // 6. Change-only textarea (id=3): edits stage draft without immediate post, then flush on blur.
     let changeArea = SceneTextArea(frame: CGRect(x: 16, y: 220, width: 300, height: 100))

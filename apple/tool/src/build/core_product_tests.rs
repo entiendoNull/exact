@@ -837,7 +837,7 @@ fn markdown_menu_survives_core_registration() {
         let mut selected = Selected::of(&BuildAction::LinkOwn(product));
         let (mut header, _) = register(&mut selected, &plan, false, true, false, ("catalogue", ""));
         swift_hooks::link_markdown(
-            crate::selection::markdown_editor(&plan),
+            crate::selection::markdown_menu(&plan),
             &mut Vec::new(),
             &mut header,
         );
