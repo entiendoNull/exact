@@ -354,3 +354,46 @@ test "each refused turn is reported once, even across reload":
         assert!(finding.actual.is_none());
     }
 }
+
+#[test]
+fn a_refused_test_step_reports_only_its_own_cause() {
+    let dir = Dir::fresh().unwrap();
+    std::fs::write(
+        dir.0.join("app.contract"),
+        r#"component App:
+  state query = ""
+  derive rows = range(query == "" ? 0 : 65537)
+  action expand:
+    query = "x"
+  view:
+    column:
+      input bind=query testId="query" aria-label="Query"
+      button "Expand" press=expand testId="expand"
+      button "Off" disabled=true press=expand testId="off"
+      text `Count ${rows.length}`
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.0.join("app.test.contract"),
+        r#"test "type":
+  type "query" "x"
+
+test "tap":
+  tap "expand"
+
+test "dropped after refusal":
+  tap "expand" expect refusal
+  tap "off"
+"#,
+    )
+    .unwrap();
+    let out = exact_test(&dir.0, "app.test.contract");
+    let rows = failures(&out);
+    assert_eq!(rows.len(), 3, "{:?}", out.findings);
+    for (_, messages) in &rows[..2] {
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains("derive `rows`"), "{messages:?}");
+    }
+    assert_eq!(rows[2].1, ["the Contract test's Tap was refused"]);
+}
