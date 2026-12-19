@@ -17,6 +17,7 @@ private final class FindField: UITextField {
 
 extension FoldHostProbeMain {
   static func headerSearchOrigin() {
+    indicatorChanges()
     let host = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let page = UIViewController()
     let search = HeaderSearch(searchResultsController: nil)
@@ -38,6 +39,26 @@ extension FoldHostProbeMain {
     func apply(_ height: Float) {
       host.terms.keyboard.bottom = height
       host.applyReportedInsets()
+    }
+    func requestAtClamp(_ label: String, _ focus: () -> Void, from y: Float, keyboard: Float) {
+      let requests = Snapshot()
+      list.contentSize.width += 50
+      requests.publish(host, left: 0, top: y)
+      focus()
+      requests.publish(host, left: 20, top: y)
+      apply(keyboard)
+      check(
+        list.contentOffset == CGPoint(x: 20, y: CGFloat(y)),
+        "\(label) lost its reader on a horizontal request")
+      focus()
+      // The new request reaches the same end as UIKit's clamp.
+      requests.publish(host, left: 20, top: 1330)
+      apply(keyboard)
+      check(
+        list.contentOffset == CGPoint(x: 20, y: 1330 + CGFloat(keyboard)),
+        "\(label) overrode a new bottom request")
+      list.contentSize.width -= 50
+      list.contentOffset.x = 0
     }
     func focusAtEnd() {
       apply(0)
@@ -64,6 +85,7 @@ extension FoldHostProbeMain {
     list.contentOffset.y = 400
     apply(347)
     check(list.contentOffset.y == 400, "search overrode a new reading position")
+    requestAtClamp("header", focusAtEnd, from: 1350, keyboard: 347)
     focusAtEnd()
     list.contentSize.height -= 48
     list.contentOffset.y = 1282
@@ -120,6 +142,7 @@ extension FoldHostProbeMain {
     list.contentOffset.y = 507
     apply(320)
     check(list.contentOffset.y == 507, "find overrode a new reading position")
+    requestAtClamp("find", clampAtFocus, from: 1364, keyboard: 320)
     clampAtFocus()
     list.contentSize.height -= 20
     list.contentOffset.y = 1310
@@ -155,5 +178,51 @@ extension FoldHostProbeMain {
     field.frame.origin = CGPoint(x: 20, y: 1570)
     atEnd()
     check(list.contentOffset.y == 1650, "inline editor detached from the last row")
+  }
+}
+
+// Model the native home indicator independently of the keyboard. A manual
+// reader should move only when the obstruction itself changes.
+@MainActor private final class KeyboardPort: UIScrollView {
+  override var safeAreaInsets: UIEdgeInsets {
+    UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 0)
+  }
+  var reveals = 0
+}
+
+@MainActor func revealEditor(
+  _ owner: SessionView, _ scroll: UIScrollView, _ previous: CGFloat?, _ clearance: CGFloat
+) {
+  if previous != clearance, let port = scroll as? KeyboardPort { port.reveals += 1 }
+}
+
+extension FoldHostProbeMain {
+  static func indicatorChanges() {
+    let host = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let list = KeyboardPort(frame: host.bounds)
+    host.addSubview(list)
+    list.contentSize = CGSize(width: 390, height: 1500)
+    host.snapshot?.header.revision = 9
+    host.views[11] = list
+    host.locateScrollInset(11, under: host)
+    host.policy = .init(mode: .never)
+    host.terms.keyboard.bottom = 336
+    host.applyReportedInsets()
+    check(
+      list.reveals == 1 && list.verticalScrollIndicatorInsets.bottom == 302,
+      "the keyboard must clear the home indicator once")
+    list.contentOffset.y = 280
+    host.policy?.automaticIndicators = false
+    host.applyReportedInsets()
+    check(
+      list.reveals == 1 && list.contentOffset.y == 280
+        && list.verticalScrollIndicatorInsets.bottom == 0,
+      "changing the indicator policy reclaimed a manual scroll")
+    host.policy?.automaticIndicators = true
+    host.terms.keyboard.bottom = 370
+    host.applyReportedInsets()
+    check(
+      list.reveals == 2 && list.verticalScrollIndicatorInsets.bottom == 336,
+      "an unchanged indicator contribution hid a keyboard resize")
   }
 }

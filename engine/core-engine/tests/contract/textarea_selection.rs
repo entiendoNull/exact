@@ -7,11 +7,14 @@ const EDITOR: &str = r#"component App:
     draft = v
   action moved(e: InputEvent):
     report = `${e.value} ${e.selectionStart} ${e.selectionEnd} ${e.selectionDirection}`
+  action mark(label: string):
+    report = label
   view:
     column:
       textarea aria-label="Notes" value=draft input=edit selectionchange=moved
       textarea aria-label="Other" value=draft input=edit
       text report
+      textarea aria-label="Summary" value=draft input=edit selectionchange=mark("moved")
 "#;
 
 fn open(source: &str) -> Result<exact_core_engine::CoreEngine, String> {
@@ -32,12 +35,18 @@ fn show(engine: &mut impl Engine, scene: &mut Snapshot) {
     assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
 }
 
-fn select(engine: &mut impl Engine, target: exact_scene::Target, start: u32, end: u32) -> Verdict {
+fn select(
+    engine: &mut impl Engine,
+    target: exact_scene::Target,
+    revision: u64,
+    start: u32,
+    end: u32,
+) -> Verdict {
     let event = Event::Native {
         target,
-        kind: exact_scene::NativeEvent::FieldSelection,
-        request: (u64::from(start) << 32) | u64::from(end),
-        value: "B🌊c".into(),
+        kind: exact_scene::NativeEvent::SelectionChange,
+        request: revision,
+        value: format!("{start} {end} none change\nB🌊c"),
     };
     assert_eq!(engine.post(event), Verdict::Queued);
     engine.run()
@@ -49,7 +58,7 @@ fn textarea_selection_reports_source_offsets_only_to_its_editor() {
     let mut scene = Snapshot::default();
     show(&mut engine, &mut scene);
     let kids = &scene.item(scene.tables().roots[0]).unwrap().children;
-    let (field, other, result) = (kids[0], kids[1], kids[2]);
+    let (field, other, result, summary) = (kids[0], kids[1], kids[2], kids[3]);
     let listens = |node| {
         scene
             .row::<exact_scene::FieldHints>(node)
@@ -58,13 +67,20 @@ fn textarea_selection_reports_source_offsets_only_to_its_editor() {
             .selection_change
     };
     assert_eq!((listens(field), listens(other)), (1, 0));
-    for (start, end, expected) in [(1, 3, "B🌊c 1 3 none"), (4, 4, "B🌊c 4 4 none")] {
+    for (revision, node, start, end, expected) in [
+        (1, field, 1, 3, "B🌊c 1 3 none"),
+        (2, field, 4, 4, "B🌊c 4 4 none"),
+        (3, summary, 1, 3, "moved"),
+    ] {
         let target = exact_scene::Target::new(
             scene.header.revision,
-            field,
-            scene.item(field).unwrap().node.generation,
+            node,
+            scene.item(node).unwrap().node.generation,
         );
-        assert_eq!(select(&mut engine, target, start, end), Verdict::Accepted);
+        assert_eq!(
+            select(&mut engine, target, revision, start, end),
+            Verdict::Accepted
+        );
         show(&mut engine, &mut scene);
         assert_eq!(scene.row::<Text>(result).unwrap().1, expected);
         assert_eq!(scene.row::<Text>(field).unwrap().1, "B🌊c");
@@ -87,20 +103,30 @@ fn malformed_or_stale_selection_produces_no_revision() {
     };
     let mut stale = target(field);
     stale.generation += 1;
-    for (t, start, end) in [
-        (target(field), 3, 1),
-        (target(field), 1, 5),
-        (target(field), 2, 3),
-        (target(field), 0, 2),
-        (target(other), 1, 3),
-        (stale, 1, 3),
+    for (start, end) in [(3, 1), (1, 5), (2, 3), (0, 2)] {
+        assert_eq!(
+            select(&mut engine, target(field), 1, start, end),
+            Verdict::AppRefused
+        );
+        assert!(engine.take_revision().unwrap().is_none());
+    }
+    let unobserved = if cfg!(exact_host_appkit) {
+        Verdict::Accepted
+    } else {
+        Verdict::Dropped
+    };
+    for (t, revision, expected) in [
+        (stale, 1, Verdict::Dropped),
+        (target(other), 1, unobserved),
+        (target(field), 0, Verdict::Dropped),
     ] {
-        assert_eq!(select(&mut engine, t, start, end), Verdict::Dropped);
+        assert_eq!(select(&mut engine, t, revision, 1, 3), expected);
         assert!(engine.take_revision().unwrap().is_none());
     }
 }
 
 #[test]
+#[cfg(not(exact_host_appkit))]
 fn selection_requires_multiline_editor() {
     let input = EDITOR.replace("textarea", "input");
     let reader = r#"component App:

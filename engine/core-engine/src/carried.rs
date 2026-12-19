@@ -151,10 +151,11 @@ pub(super) fn separator_role(kind: exact_scene::Kind, properties: &Properties) -
 pub(super) fn publish_media(
     sides: &mut exact_scene::Sides,
     node: u32,
-    properties: &Properties,
+    properties: &exact_core::scene_delta::Properties,
     fit: u32,
 ) -> Result<(), exact_core::CoreFault> {
-    use exact_core::scene_delta::StringProperty;
+    use exact_core::scene_delta::{columns::Value, StringProperty};
+    use exact_core_plan::vocab::PropId;
     let Some(set) = properties.carried() else {
         return Ok(());
     };
@@ -188,7 +189,9 @@ pub(super) fn publish_media(
 }
 
 #[cfg(any(test, exact_native))]
-fn video_flags(set: &dyn Set, src: &str) -> u32 {
+fn video_flags(set: &dyn exact_core::scene_delta::columns::Set, src: &str) -> u32 {
+    use exact_core::scene_delta::columns::Value;
+    use exact_core_plan::vocab::PropId;
     let has_scheme = src.split_once(':').is_some_and(|(scheme, _)| {
         !scheme.is_empty()
             && scheme
@@ -256,10 +259,13 @@ pub(super) fn native_view_payload(
         }
         let set = properties.carried()?;
         let hatch = column_text(set.as_ref(), PropId::Hatch)?;
+        let data = column_text(set.as_ref(), PropId::Dataset)?;
+        if *hatch == "navigation-bar" {
+            return data.with_str(|dataset| Some(format!("navigation-bar\0{dataset}")));
+        }
         if *hatch != "arranged-panes" {
             return None;
         }
-        let data = column_text(set.as_ref(), PropId::Dataset)?;
         return data.with_str(|dataset| {
             exact_core_plan::presentation::pane_layout(dataset)?;
             Some(format!("arranged-panes\0{dataset}"))
@@ -275,6 +281,50 @@ pub(super) fn native_view_payload(
     let props = column_text(set.as_ref(), PropId::NativeViewProps)
         .and_then(|s| s.try_string().ok())
         .unwrap_or_else(|| "{}".into());
+    let mut payload = String::with_capacity(tag.len() + 1 + props.len());
+    payload.push_str(&tag);
+    payload.push('\0');
+    payload.push_str(&props);
+    Some(payload)
+}
+
+/// Read a declared UIKit element hatch and its serialized dataset JSON packed as
+/// `"{hatch}\0{dataset_json}"` (`LLP 1075.003.000`).
+#[cfg(all(exact_native, exact_hatches))]
+pub(super) fn hatch_payload(
+    kind: exact_scene::Kind,
+    properties: &exact_core::scene_delta::Properties,
+    plan: &exact_plan::Plan,
+    uikit: bool,
+) -> Option<String> {
+    use exact_core::scene_delta::columns::Value;
+    use exact_core_plan::vocab::PropId;
+    if !uikit || kind == exact_scene::Kind::NativeView {
+        return None;
+    }
+    let set = properties.carried()?;
+    let Some(Value::Str(hatch)) = set.get(PropId::Hatch as u16) else {
+        return None;
+    };
+    if *hatch == "arranged-panes" {
+        return None;
+    }
+    let ios = exact_plan::Plan::hatch_platform_bit("ios");
+    let declared = hatch.with_str(|word| {
+        !word.is_empty()
+            && plan
+                .hatches
+                .iter()
+                .any(|h| plan.str(h.word) == word && (h.platforms & ios) != 0)
+    });
+    if !declared {
+        return None;
+    }
+    let tag = hatch.try_string().ok()?;
+    let props = match set.get(PropId::Dataset as u16) {
+        Some(Value::Str(s)) => s.try_string().ok().unwrap_or_else(|| "{}".into()),
+        _ => "{}".into(),
+    };
     let mut payload = String::with_capacity(tag.len() + 1 + props.len());
     payload.push_str(&tag);
     payload.push('\0');
