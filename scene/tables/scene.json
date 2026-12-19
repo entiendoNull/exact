@@ -2395,6 +2395,12 @@
           "LLP 1253.000 D5. Style the source of a Markdown text area."
         ],
         [
+          "selection_change",
+          "u32",
+          [0, 1],
+          "Report the multiline editor's UTF-16 selection with its source text."
+        ],
+        [
           "content_sizing",
           "u32",
           [0, 1],
