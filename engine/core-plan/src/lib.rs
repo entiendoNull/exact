@@ -19,9 +19,6 @@ pub mod clipboard_identity;
 pub mod native_tables;
 #[cfg(not(exact_core_no_std))]
 pub mod presentation;
-/// Fallback in points for linking a grouped row before UIKit supplies
-/// its inset (LLP 1263.004 D5).
-pub const UIKIT_GROUPED_ROW_INSET: i32 = 20;
 pub mod remote;
 /// Whether the selected scene catalogue publishes image nodes.
 pub use catalog::IMAGE_NODES;
