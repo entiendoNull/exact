@@ -494,6 +494,9 @@ pub(super) fn compile_and_link(
     }
     if ctx.own.background_tasks {
         sources.push(root().join("apple/background/BackgroundHost.swift"));
+        if ctx.own.packages.background_calls {
+            sources.push(root().join("apple/background/BackgroundModules.swift"));
+        }
         super::swift_hooks::background::attach(
             ctx.out,
             ctx.sdk,
@@ -1167,10 +1170,14 @@ mod tests;
 
 impl CapturedInputs {
     pub fn prefix(self) -> &'static str {
-        "exact_clock_shown_"
+        Self::publisher(false)
     }
 
-    pub fn image_prefix(self) -> &'static str {
-        "exact_images_clock_shown_"
+    pub fn publisher(companion: bool) -> &'static str {
+        if companion {
+            "exact_images_clock_shown_"
+        } else {
+            "exact_clock_shown_"
+        }
     }
 }

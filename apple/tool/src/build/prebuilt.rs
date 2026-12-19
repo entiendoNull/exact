@@ -189,7 +189,7 @@ impl Recipe {
         let selected = if self.kind.draws() {
             ",'--cfg','exact_canvas_draw','--cfg','exact_apple_canvas'"
         } else {
-            ",'--cfg','exact_vectors','--cfg','exact_vector_images','--cfg','exact_select_control','--cfg','exact_switch_control','--cfg','exact_key_routes'"
+            ",'--cfg','exact_vectors','--cfg','exact_vector_images','--cfg','exact_select_control','--cfg','exact_switch_control','--cfg','exact_key_routes','--cfg','exact_wall_clock'"
         };
         let calls = if self.kind.calls() {
             ",'--cfg','exact_app_calls'"
@@ -746,25 +746,18 @@ pub(super) fn stamp_with_session<'a>(
     }
     let plan_started = Instant::now();
     let editing = previous.is_some() && compile_session.is_some();
-    let (plan, map) = origin::compile_in(
-        compile_session,
-        source,
-        origin::Target::Resident,
-        |mut errors| {
-            // The edit host needs the input path to give a relative name and a repair.
-            if editing && errors.len() == 1 && errors[0].id.ends_with("-unreadable") {
-                return Failure::Compile(Box::new(errors.remove(0)));
-            }
-            Failure::Admission(
-                errors
-                    .into_iter()
-                    .map(|error| {
-                        crate::failure::check_failed(error.to_string(), &["exact", "build", "ios"])
-                    })
-                    .collect(),
-            )
-        },
-    )?;
+    let failure = |mut errors: Vec<contract::CompileError>| {
+        // The edit host needs the input path to give a relative name and a repair.
+        if editing && errors.len() == 1 && errors[0].id.ends_with("-unreadable") {
+            return Failure::Compile(Box::new(errors.remove(0)));
+        }
+        let checks = errors
+            .into_iter()
+            .map(|e| crate::failure::check_failed(e.to_string(), &["exact", "build", "ios"]));
+        Failure::Admission(checks.collect())
+    };
+    let (plan, map) =
+        origin::compile_in(compile_session, source, origin::Target::Resident, failure)?;
     if previous.is_some() {
         resident::Resident::check(session, app)?;
     }

@@ -49,10 +49,32 @@ pub(super) fn account_delivery_hooks() -> String {
 /// Emit image-loader Swift hooks into `source` for test fixtures compiled without a session.
 pub fn emit_image_loader_hooks(source: &mut String) {
     SwiftHooks {
-        images: true,
+        image_data: true,
         ..Default::default()
     }
-    .emit(source);
+    .emit_image_loader(source);
+}
+
+impl SwiftHooks {
+    fn emit_image_loader(&self, out: &mut String) {
+        out.push_str(&super::image_data_swift(self.image_data));
+        out.push_str("extension SceneImageView {\n");
+        if self.image_acceptance {
+            out.push_str("  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) { (mountProbe as? ImageMountProbe)?.removed(self, cancelled: cancelled) }\n");
+            out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) { (mountProbe as? ImageMountProbe)?.requested(self, from: from, to: to, replacing: replacing) }\n");
+        } else {
+            out.push_str("  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) {}\n");
+            out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) {}\n");
+        }
+        if !self.colour_scopes {
+            out.push_str("  @inline(__always) func clearImageScopeTint() {}\n");
+        }
+        super::seed_patches::emit_release_image_stub(
+            out,
+            !self.development && self.image_accessibility_acceptance,
+        );
+        out.push_str("}\n");
+    }
 }
 
 /// C header declarations for the opt-in Tier-2 CoreText glyph renderer (`exact-apple-session --features tier2-text`).
@@ -70,9 +92,8 @@ const uint8_t *exact_session_stress_reflow(void *, float, float, float, uint32_t
 #[path = "gesture_hooks.rs"]
 mod gesture_hooks;
 pub(super) use exact_apple_stamp::gesture::needs_gesture_bridge;
-pub(super) use gesture_hooks::{
-    is_gesture_commit, plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER,
-};
+pub(crate) use gesture_hooks::is_gesture_commit;
+pub(super) use gesture_hooks::{plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER};
 
 impl SwiftHooks {
     pub(super) fn configure_window_hosts(
@@ -196,12 +217,14 @@ pub(super) struct SwiftHooks {
     pub images: bool,
     pub image_companion: bool,
     pub image_events: super::images::ImageEvents,
+    pub image_data: bool,
     pub image_edges: bool,
     pub symbol_paint: bool,
     pub video: bool,
     pub audio: bool,
     pub native_views: bool,
     pub app_modules: bool,
+    pub background_calls: bool,
     pub menu_interactions: bool,
     pub select_control: bool,
     pub slider: bool,
@@ -401,6 +424,10 @@ impl SwiftHooks {
             let _ = writeln!(out, "typealias GeometryScrollBase = {scroll}");
             out.push_str(include_str!("../../../swift/ScrollGeometry.swift"));
             scroll = "GeometryScroll";
+        }
+        if self.snap {
+            let _ = writeln!(out, "typealias SnapScrollBase = {scroll}");
+            scroll = "SnapScroll";
         }
         let _ = writeln!(out, "typealias ReportingScrollBase = {scroll}");
         if self.row_recycle && (self.owner.scroll_completion || universal) {
@@ -1230,7 +1257,7 @@ impl SwiftHooks {
             }
         }
         out.push_str("}\n");
-        background::emit_hooks(out, &self.background_tasks);
+        background::emit_hooks(out, &self.background_tasks, self.background_calls);
         if self.has_acceptance() {
             out.push_str("extension SceneDelegate {\n");
             if self.scene_admission_acceptance || self.canvas_acceptance {
@@ -1270,24 +1297,7 @@ impl SwiftHooks {
             out.push_str("}\n");
         }
         if self.images {
-            out.push_str("extension SceneImageView {\n");
-            if self.image_acceptance {
-                out.push_str("  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) { (mountProbe as? ImageMountProbe)?.removed(self, cancelled: cancelled) }\n");
-                out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) { (mountProbe as? ImageMountProbe)?.requested(self, from: from, to: to, replacing: replacing) }\n");
-            } else {
-                out.push_str(
-                    "  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) {}\n",
-                );
-                out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) {}\n");
-            }
-            if !self.colour_scopes {
-                out.push_str("  @inline(__always) func clearImageScopeTint() {}\n");
-            }
-            super::seed_patches::emit_release_image_stub(
-                out,
-                !self.development && self.image_accessibility_acceptance,
-            );
-            out.push_str("}\n");
+            self.emit_image_loader(out);
         }
         if self.clock {
             out.push_str("extension Wake {\n");

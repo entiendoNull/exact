@@ -209,11 +209,9 @@ impl Ios {
     }
 
     fn open_event(&mut self, record: &Record) -> Result<Answered, Box<Diagnostic>> {
-        let previous = if self.journal.is_empty() {
-            None
-        } else {
-            Some(self.reached()?)
-        };
+        let previous = (!self.journal.is_empty())
+            .then(|| self.reached())
+            .transpose()?;
         let at = self.at;
         let answer = self.exchange(record);
         if let Err(error) = &answer {
@@ -246,6 +244,15 @@ impl Ios {
     }
 
     fn restore_open(&mut self, previous: Option<Reached>) -> Result<(), Box<Diagnostic>> {
+        let secure = self.journal.contains(&Entry::SecureType);
+        if let Some(state) = previous.as_ref().filter(|_| secure) {
+            // Secure edits have no replay value. Keep their host alive.
+            let opened = self.exchange(&Record::Open(state.0.clone()))?;
+            if matches!(opened, Answered::Opened(Ok(_))) && self.reached()? == *state {
+                return Ok(());
+            }
+            return Err(refused("the accepted URL or its issued work changed"));
+        }
         self.stop().map_err(refused)?;
         fs::remove_file(&self.socket).map_err(refused)?;
         self.start().map_err(refused)?;
@@ -260,29 +267,22 @@ impl Ios {
         let pending = restored?;
         let reached = self.reached()?;
         compare(&previous, &reached)?;
-        if previous
-            .1
-            .iter()
-            .zip(&reached.1)
-            .any(|(old, current)| old.capability.ticket != current.capability.ticket)
-        {
-            return Err(refused(
-                "replay released outstanding requests in a different order",
-            ));
+        let mut capabilities = BTreeMap::new();
+        for (old, current) in previous.1.into_iter().zip(reached.1) {
+            let ticket = old.capability.ticket;
+            if current.capability.ticket != ticket {
+                return Err(refused(
+                    "replay released outstanding requests in a different order",
+                ));
+            }
+            let logical = self
+                .restored_capabilities
+                .get(&ticket)
+                .filter(|(_, actual)| actual == &old.capability)
+                .map_or(old.capability, |(logical, _)| logical.clone());
+            capabilities.insert(ticket, (logical, current.capability));
         }
-        self.restored_capabilities = previous
-            .1
-            .into_iter()
-            .zip(reached.1)
-            .map(|(old, current)| {
-                let logical = self
-                    .restored_capabilities
-                    .get(&old.capability.ticket)
-                    .filter(|(_, actual)| actual == &old.capability)
-                    .map_or(old.capability, |(logical, _)| logical.clone());
-                (current.capability.ticket, (logical, current.capability))
-            })
-            .collect();
+        self.restored_capabilities = capabilities;
         self.adopt_calls(pending);
         Ok(())
     }

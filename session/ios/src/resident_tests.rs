@@ -536,6 +536,18 @@ fn assert_test_device_reaped(id: &str, app: &Path, dead: &str) {
     assert!(!has(&devices(), &live), "close deletes the test device");
 }
 
+fn check_missing_design(message: &str, root: &Path) {
+    assert!(
+        message.contains("captured compiler input design/ink.forma:"),
+        "{message}"
+    );
+    assert!(
+        message.contains("restore it or close and reopen the iOS host"),
+        "{message}"
+    );
+    assert!(!message.contains(root.to_str().unwrap()), "{message}");
+}
+
 #[test]
 fn typed_prepare_refuses_a_missing_captured_design() {
     let scratch = caltrain::Scratch::at(
@@ -572,18 +584,7 @@ fn typed_prepare_refuses_a_missing_captured_design() {
         }
         let error = prepare().expect_err("captured input must refuse the edit");
         assert_eq!(error.id, "session.refused");
-        assert!(
-            error
-                .message
-                .contains("captured compiler input design/ink.forma"),
-            "{error:?}"
-        );
-        assert!(
-            error
-                .message
-                .contains("restore it or close and reopen the iOS host"),
-            "{error:?}"
-        );
+        check_missing_design(&error.message, &scratch.0);
         assert_eq!(fs::read_to_string(&source).unwrap(), before);
     }
 }
@@ -665,6 +666,7 @@ fn style_preparation_accepts_held_design_and_the_import_spelling_it_reads() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "publishes an iOS app with Xcode")]
 fn replacement_compile_refusal_leaves_no_output() {
     let scratch = caltrain::Scratch::at(
         std::env::temp_dir().join(format!("ex-ios-compile-replace-{}", std::process::id())),
@@ -720,15 +722,7 @@ fn replacement_compile_refusal_leaves_no_output() {
     fs::remove_file(&design).unwrap();
     let result = candidate().err().expect("missing design");
     assert!(!replacement.exists(), "a refused compile left its output");
-    assert!(
-        result.contains("captured compiler input design/ink.forma:"),
-        "{result}"
-    );
-    assert!(
-        result.contains("restore it or close and reopen the iOS host"),
-        "{result}"
-    );
-    assert!(!result.contains(scratch.0.to_str().unwrap()), "{result}");
+    check_missing_design(&result, &scratch.0);
     assert_eq!(fs::read_to_string(&source).unwrap(), prepared.before);
     assert_eq!(
         fs::read(active_root.join("product.json")).unwrap(),
@@ -829,9 +823,8 @@ fn check_listener_seed(
         fixture_manifest(&app, "Input", name);
         let mut host = Ios::launch(name, &app, &root).unwrap();
         for variant in ["count-style-replay", seed] {
-            host.stop().unwrap();
-            fs::remove_file(&host.socket).unwrap();
-            host.start_with(variant).unwrap();
+            host.seed = variant.into();
+            host.restart(None).unwrap();
             let opened = host.send(Record::Open("/".into()));
             assert!(
                 matches!(opened.result, Ok(Answered::Opened(Ok(_)))),

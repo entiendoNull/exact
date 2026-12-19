@@ -388,7 +388,7 @@ fn secure_platform_reply_cells() {
 }
 
 #[test]
-#[ignore = "awaited: a refused open after secure typing keeps the accepted iOS session usable"]
+#[ignore = "keeps a live secure field on an owned UIKit simulator"]
 fn refused_open_after_secure_typing_keeps_the_live_session() {
     use crate::Ios;
     use exact_session_host::{Answered, Host, Record, Verdict};
@@ -416,6 +416,7 @@ component App
           if e.name == "home"
             scroll id="content" flex=1
               input type="password" value=saved input=store testId="editor" aria-label="Editor"
+              text saved == "" ? "Empty" : "Saved" testId="status"
           else
             scroll id="content" height=100
             scroll id="content" height=100
@@ -442,6 +443,7 @@ component App
         host.journal.last(),
         Some(crate::replay::Entry::SecureType)
     ));
+    let before = (host.pid, host.journal.len());
     let refusal = host
         .send(Record::Open("/invalid".into()))
         .result
@@ -456,5 +458,9 @@ component App
     assert!(
         matches!(&current.result, Ok(Answered::Url(url)) if url == "/"),
         "the accepted session is unusable after the refused open: {current:?}; {refusal:?}"
+    );
+    assert_eq!(before, (host.pid, host.journal.len()));
+    assert!(
+        matches!(host.send(Record::Texts("status".into())).result, Ok(Answered::Texts(v)) if v == ["Saved"])
     );
 }

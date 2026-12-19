@@ -391,7 +391,7 @@ fn typed_replay_keeps_a_compiler_selected_design() {
         host: "ios".into(),
         checkpoint: point.clone(),
     });
-    assert!(matches!(reopened, Ok(Said::Url(url)) if url == "/"));
+    assert!(matches!(reopened.unwrap(), Said::Url(url) if url == "/"));
     assert_eq!(session.client.checkpoint(), point);
     assert_eq!(session.style("row_gap").1, "16px");
     assert!(matches!(colour(), Ok(Answered::Style(Some(value))) if value == "#1d4ed8ff"));

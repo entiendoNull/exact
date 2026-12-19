@@ -1,5 +1,3 @@
-#![cfg(target_os = "macos")]
-
 //! Automated iOS Simulator regression test for modal sheet container bounds propagation
 //! (`apple/swift/Navigation.swift`, `apple/swift/ModalPresent.swift`, `apple/swift/App.swift`).
 //!
@@ -547,7 +545,7 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
 
     // W1 seed: forcing unanimated pop MUST fail main and modal pop animation checks.
     let pop_seed_src = nav_src.replace(
-        "nav.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)",
+        "nav.popViewController(animated: animated)",
         "nav.popViewController(animated: false)",
     );
     assert_ne!(pop_seed_src, nav_src);
