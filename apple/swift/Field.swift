@@ -241,17 +241,10 @@ extension SessionView: UITextFieldDelegate {
     func textInputIsChangeOnly(_ flags: UInt32) -> Bool {
       flags & SceneFlag.fieldPolicy != 0 && flags & SceneFlag.fieldInput == 0
     }
-    func permitsFieldEdit(_ field: UITextField, continuingComposition: Bool = false) -> Bool {
-      let id = UInt32(clamping: field.tag)
-      guard views[id] === field, let snapshot, let node = snapshot.node(id),
-        !snapshot.fieldInert(id), node.flags & SceneFlag.disabled == 0
-      else { return false }
-      return (continuingComposition && field.markedTextRange != nil) || permitsEdit(node.flags)
-    }
     func textField(
       _ field: UITextField, shouldChangeCharactersIn _: NSRange, replacementString _: String
     ) -> Bool {
-      permitsFieldEdit(field, continuingComposition: true)
+      textInputPermitsEdit(field, continuingComposition: true, requireEditable: false)
     }
   #endif
   func resetRecycledInput(_ id: UInt32, _ view: UIView) {
@@ -306,11 +299,13 @@ extension SessionView: UITextFieldDelegate {
     if let field = input as? UITextField { clearUnpostedFieldCapture(field) }
     clearTextInputPrivateCapture(id)
   }
-  func textInputPermitsEdit(_ input: TextInputView, continuingComposition: Bool = false) -> Bool {
+  func textInputPermitsEdit(
+    _ input: TextInputView, continuingComposition: Bool = false, requireEditable: Bool = true
+  ) -> Bool {
     let id = UInt32(clamping: input.tag)
     guard views[id] === input, let snapshot, let node = snapshot.node(id),
       !snapshot.fieldInert(id), node.flags & SceneFlag.disabled == 0,
-      node.flags & SceneFlag.editable != 0
+      !requireEditable || node.flags & SceneFlag.editable != 0
     else { return false }
     return (continuingComposition && input.markedTextRange != nil)
       || permitsEdit(node.flags)

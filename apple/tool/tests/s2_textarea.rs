@@ -513,6 +513,11 @@ struct TextAreaProbeMain {
     s.texts[1] = "Single"
     host.fieldFace(1)
     check(single.text == "Single", "UITextField initial controlled sync failed")
+    s.nodes[1]!.flags &= ~SceneFlag.editable
+    check(host.textField(single, shouldChangeCharactersIn: NSRange(0..<0), replacementString: "a"),
+      "the single-line delegate lost its input policy")
+    check(!host.textInputPermitsEdit(single), "an editor command ignored the editable flag")
+    s.nodes[1]!.flags |= SceneFlag.editable
 
     let area = GrowingTextArea(frame: CGRect(x: 16, y: 80, width: 300, height: 120))
     area.tag = 2
