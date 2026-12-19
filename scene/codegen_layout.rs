@@ -1,4 +1,4 @@
-use super::{list, s, stored};
+use super::{list, native_fields, s, stored};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -22,9 +22,7 @@ pub(super) struct Layout<'a> {
 impl<'a> Layout<'a> {
     fn new(row: &'a Value, native: bool, prior: &[Self]) -> Self {
         let name = s(row);
-        let extra = row["native_fields"].as_array().filter(|_| native);
-        let fields =
-            list(&row["fields"]).iter().chain(extra.into_iter().flatten()).flat_map(stored);
+        let fields = list(&row["fields"]).iter().chain(native_fields(row, native)).flat_map(stored);
         let (mut end, mut align) = (0_usize, 1);
         let mut padding = Vec::new();
         let mut placed = Vec::new();
@@ -114,8 +112,7 @@ pub(super) fn rust_catalogue<'a>(
     for row in rows {
         let name = s(row);
         w!(rust, "{module}::RecordLayout {{ name: {name:?}, stride: core::mem::size_of::<{name}>(), align: core::mem::align_of::<{name}>(), padding: {name}::LAYOUT_PADDING, fields: &[\n");
-        let extra = row["native_fields"].as_array().filter(|_| native);
-        let fields = list(&row["fields"]).iter().chain(extra.into_iter().flatten());
+        let fields = list(&row["fields"]).iter().chain(native_fields(row, native));
         for (field, ty, count) in fields.flat_map(stored) {
             let ty = super::rust_type(ty, count);
             w!(rust, "{module}::FieldLayout {{ name: {field:?}, offset: core::mem::offset_of!({name}, {field}), width: core::mem::size_of::<{ty}>() }},\n");

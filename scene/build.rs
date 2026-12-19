@@ -316,7 +316,7 @@ fn raises(table: &Value, rust: &mut String, swift: &mut String) {
 }
 
 /// The side tables' generic access.
-fn side(t: &Value) -> String {
+fn side(t: &Value, extra: &[Value]) -> String {
     let (name, plural, key) = (s(t), s(&t["rows"]), s(&list(&t["key"])[0]));
     let mut strs = list(&t["fields"]).iter().filter(|f| f[1] == "str").map(|f| s(&f[0]));
     let text = strs.next();
@@ -326,6 +326,7 @@ fn side(t: &Value) -> String {
         .map_or(("(0, 0)".into(), "let _ = at;".into()), |r| (r.clone(), format!("{r} = at;")));
     let validation = list(&t["fields"])
         .iter()
+        .chain(extra)
         .filter_map(|f| {
             let field = s(&f[0]);
             if f[2].is_array() {
@@ -416,7 +417,7 @@ fn revision_arrays(table: &Value) -> Vec<RevisionArray<'_>> {
         .collect()
 }
 
-fn revision(table: &Value, rust: &mut String, swift: &mut String) {
+fn revision(table: &Value, native: bool, rust: &mut String, swift: &mut String) {
     let sides = list(&table["tables"]).iter().filter(|t| s(t) != "Node").collect::<Vec<_>>();
     let extended = sides.iter().any(|t| t["sparse_extension"] == true);
     let arrays = revision_arrays(table);
@@ -465,7 +466,7 @@ fn revision(table: &Value, rust: &mut String, swift: &mut String) {
          crate::apply_work::count_clone(self);\nself.clone_rows()\n}}\n}}\n\
          #[cfg(test)] impl Sides {{\npub(crate) fn clone_rows(&self) -> Self {{\nSelf {{\n{clone_rows}}}\n}}\n}}\n\
          /// Visit every side table.\npub fn each_side<V: Visit>(v: &mut V) {{\n{each}}}\n{}",
-        lines(&sides, |t| side(t))
+        lines(&sides, |t| side(t, native_fields(t, native)))
     );
     let presented = sides
         .iter()
@@ -976,6 +977,9 @@ fn generate(table: &Value, suffix: &str) {
         generate_catalogue(table, suffix, true);
     }
 }
+fn native_fields(row: &Value, native: bool) -> &[Value] {
+    row["native_fields"].as_array().filter(|_| native).map_or(&[], Vec::as_slice)
+}
 fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     let version = &table["version"];
     let mut rust = format!("pub const SCHEMA: u32 = {version};\n");
@@ -1178,8 +1182,7 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     let layouts = codegen_layout::records(rows(), native);
     let mut layout_code = String::new();
     for (r, layout) in rows().zip(layouts) {
-        let extra = r["native_fields"].as_array().filter(|_| native);
-        record(&mut rust, &mut c, s(r), list(&r["fields"]), extra.map_or(&[], Vec::as_slice));
+        record(&mut rust, &mut c, s(r), list(&r["fields"]), native_fields(r, native));
         layout.rust(&mut layout_code);
         if let Some(flags) = r["order_flags"].as_object() {
             let name = s(r);
@@ -1213,7 +1216,7 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
         }
     }
     let access = access(table, &mut rust);
-    revision(table, &mut rust, &mut swift);
+    revision(table, native, &mut rust, &mut swift);
     raises(table, &mut rust, &mut swift);
     swift.push_str(
         r#"func sceneString(_ arena: UnsafeBufferPointer<UInt8>, _ offset: UInt32, _ count: UInt32) -> String {

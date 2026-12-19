@@ -353,11 +353,22 @@ fn uikit_links_keep_the_accent_of_a_role_and_never_of_its_literal_pair() {
     assert!(!canvas.contains("PaintOp::accent_"), "{canvas}");
     for (plan, expected) in [
         (r#"background-color="AccentColor""#, true),
+        (
+            r#"border-left-color=(w > 20 ? "red" : "AccentColor")"#,
+            true,
+        ),
         (r##"background-color="#0088ff""##, false),
     ] {
-        let source = format!("component App:\n  view:\n    view width=80 height=40 {plan}\n");
+        let source =
+            format!("component App:\n  state w = 80\n  view:\n    view width=w height=40 {plan}\n");
         let plan = contract::compile(&source).unwrap();
-        assert_eq!(exact_core_link::plan_paints_accent(&plan), expected);
+        let links = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        assert_eq!(links.contains("PaintOp::accent_"), expected, "{source}");
+        assert_eq!(
+            exact_core_link::plan_paints_accent(&plan),
+            expected,
+            "{source}"
+        );
     }
 }
 
@@ -387,6 +398,9 @@ fn only_open_colours_link_the_srgb_parser() {
             links.contains(&format!("parse_scalar_open_with::<{srgb}>")),
             "{declaration}"
         );
+        let ios = exact_core_link::emit_uikit(&plan, false, false, false, false).unwrap();
+        assert!(!ios.contains("PaintOp::accent_"), "{declaration}");
+        assert!(!exact_core_link::plan_paints_accent(&plan), "{declaration}");
     }
 }
 

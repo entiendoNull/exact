@@ -483,26 +483,27 @@ extension SessionView {
         if label.textColor != color { label.textColor = color }
       }
     }
-    let clearDirectBackground = {
-      if let view = self.views[id], view is SceneBox || view is UILabel {
-        if view.layer.backgroundColor != nil { view.layer.backgroundColor = nil }
-        if view is UILabel {
-          if view.layer.cornerRadius != 0 { view.layer.cornerRadius = 0 }
-          if view.layer.masksToBounds { view.layer.masksToBounds = false }
-        }
-      }
+    func clearDirectBackground() {
+      guard let view = views[id], view is SceneBox || view is UILabel else { return }
+      if view.layer.backgroundColor != nil { view.layer.backgroundColor = nil }
+      guard view is UILabel else { return }
+      if view.layer.cornerRadius != 0 { view.layer.cornerRadius = 0 }
+      if view.layer.masksToBounds { view.layer.masksToBounds = false }
+    }
+    func clipPaintCorners(_ layer: CALayer?) {
+      #if IMAGES
+        (views[id] as? SceneImageView)?.clipCorners(from: layer)
+      #endif
+      clipVideoCornersHook(self, id, layer)
+      clipNativeViewCornersHook(self, id, layer)
+      clipMaterialCornersHook(self, id, layer)
+      clipBoxCorners(id, layer)
     }
     guard var p: ExactScenePaint = snapshot.row(id, .paint) else {
       clearAccent(self, id)
       clearDirectBackground()
       removePaintLayer(id)
-      #if IMAGES
-        (views[id] as? SceneImageView)?.clipCorners(from: nil)
-      #endif
-      clipVideoCornersHook(self, id, nil)
-      clipNativeViewCornersHook(self, id, nil)
-      clipMaterialCornersHook(self, id, nil)
-      clipBoxCorners(id, nil)
+      clipPaintCorners(nil)
       return
     }
     adjustInspectorPaint(self, id, &p)
@@ -560,13 +561,7 @@ extension SessionView {
       placeLayer(layer, below: view.layer, in: parent)
     }
     paint(p, n.frame.size, on: layer)
-    #if IMAGES
-      (views[id] as? SceneImageView)?.clipCorners(from: layer)
-    #endif
-    clipVideoCornersHook(self, id, layer)
-    clipNativeViewCornersHook(self, id, layer)
-    clipMaterialCornersHook(self, id, layer)
-    clipBoxCorners(id, layer)
+    clipPaintCorners(layer)
   }
   func mountOrder(_ roots: [UInt32]) -> [UInt32] {
     guard let snapshot = snapshot else { return [] }
@@ -701,7 +696,7 @@ extension SessionView {
       (layer.mask, layer.backgroundColor) = (
         mask, colour(p.background_light, p.background_dark).cgColor
       )
-      layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+      for sublayer in layer.sublayers ?? [] { sublayer.removeFromSuperlayer() }
     }
     let innerRadii = insetRadii(radii, p, factor)
     let ring = CGMutablePath()

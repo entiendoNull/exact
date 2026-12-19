@@ -236,24 +236,6 @@ impl Eq for PaintOp {}
 fn border_current(out: &mut PaintInputs, _: [u32; 2], [side, _]: [u32; 2], _: Basis) {
     out.borders[side as usize] = None;
     out.roles[side as usize + 1] = 0;
-    #[cfg(exact_native)]
-    {
-        out.accent &= !(2 << side);
-    }
-}
-fn accent_background(out: &mut PaintInputs, pair: [u32; 2], _: [u32; 2], _: Basis) {
-    out.background = pair;
-    #[cfg(exact_native)]
-    {
-        out.accent |= 1;
-    }
-}
-fn accent_border(out: &mut PaintInputs, pair: [u32; 2], [side, _]: [u32; 2], _: Basis) {
-    out.borders[side as usize] = Some(pair);
-    #[cfg(exact_native)]
-    {
-        out.accent |= 2 << side;
-    }
 }
 fn corner_points(out: &mut PaintInputs, bits: [u32; 2], [i, _]: [u32; 2], _: Basis) {
     out.corners[i as usize] = [f32::from_bits(bits[0]); 2];
@@ -396,14 +378,26 @@ impl PaintOp {
         Self::new(
             PaintField::Background,
             PaintValue::Accent(pair),
-            accent_background,
+            |out, pair, _, _| {
+                out.background = pair;
+                #[cfg(exact_native)]
+                {
+                    out.accent |= 1;
+                }
+            },
         )
     }
     pub fn accent_border(side: u8, pair: [u32; 2]) -> Self {
         Self::new(
             PaintField::Border(side),
             PaintValue::Accent(pair),
-            accent_border,
+            |out, pair, [side, _], _| {
+                out.borders[side as usize] = Some(pair);
+                #[cfg(exact_native)]
+                {
+                    out.accent |= 2 << side;
+                }
+            },
         )
     }
     pub fn border_current(side: u8) -> Self {
