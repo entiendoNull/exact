@@ -576,6 +576,10 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
         ))
         .unwrap();
         assert!(!readers(&plain, false, false, false).contains(&"AccentPaint.swift"));
+        assert!(!crate::selection::native_hints(&plain), "{colour}");
+        if expected {
+            assert!(crate::selection::native_hints(&plan), "{colour}");
+        }
     }
     assert_eq!(readers(&plain, false, true, false), files);
     assert_eq!(readers(&plain, false, false, true), files);

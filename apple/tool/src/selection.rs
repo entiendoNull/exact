@@ -465,8 +465,12 @@ mod account_tests;
 #[path = "selection_tests.rs"]
 mod tests;
 
-/// Multiple tab roots and authored hints select the native scene catalogue.
+/// Only UIKit reads the accent mask to follow a view's tint.
 pub fn native_hints(plan: &exact_plan::Plan) -> bool {
+    shared_native_hints(plan) || exact_core_link::plan_paints_accent(plan)
+}
+
+pub fn shared_native_hints(plan: &exact_plan::Plan) -> bool {
     plan.routes
         .iter()
         .filter(|route| route.tab)
@@ -477,7 +481,6 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         || fields::search_field(plan)
         || exact_core_plan::uses_text_selection(plan)
         || exact_core_link::plan_uses_gradient(plan)
-        || exact_core_link::plan_paints_accent(plan)
         || window_keys(plan)
         || fields::content_insets(plan, exact_schema::NodeType::Text)
         || exact_core_link::plan_uses_foreground_blur(plan)
