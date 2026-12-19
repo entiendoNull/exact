@@ -125,7 +125,7 @@ selection_flags! {
             scroll => "macosHasScroll",
             virtual_lists, pinned_headers, grouped_rows, viewport, system_scheme,
             window_content_insets, screen_insets, native_chain, window_page, window_name,
-            keep_running, accessory, image_edges, symbol_paint,
+            keep_running, accessory, image_data, image_edges, symbol_paint,
             field, recipient_fields, markdown_editor, textarea, growing_textarea,
             textarea_selection,
             form_controls, tab_strips, radio_strips, choice_states,
@@ -471,6 +471,7 @@ pub(crate) fn select_with_modules(
         .iter()
         .any(|row| exact_core_plan::host_facts::reads_window(plan, row, None));
     s.symbol_paint = has_style(StyleId::SymbolRendering);
+    s.image_data = images && exact_apple_tool::build::uses_image_data(plan);
     s.image_edges = has_prop(PropId::SafeAreaExtend);
     s.recipient_fields = text_input_has(PropId::Multiple);
     s.tab_strips = plan_uses_segments(plan, "tablist", "tab", AccessibilitySelected);
