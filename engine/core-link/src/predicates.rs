@@ -227,7 +227,7 @@ pub fn plan_paints_accent(p: &Plan) -> bool {
 
 fn each_expanded(p: &Plan, b: &BindingsRow, value: &Value, check: impl Fn(&Value) -> bool) -> bool {
     use exact_kernel_style::style::metrics;
-    if !b.written && value.as_str().and_then(metrics::named).is_some() {
+    if !b.written && value.as_str().and_then(metrics::sheet).is_some() {
         return crate::METRIC_COLUMNS.iter().all(|&column| {
             crate::style::in_column(p, b, value, column)
                 .as_ref()
