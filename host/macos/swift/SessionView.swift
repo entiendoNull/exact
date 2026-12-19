@@ -885,6 +885,12 @@ final class SessionView: SessionViewBase {
             return op == "select"
               ? scriptMacSelectControl(view, value) : scriptMacRangeControl(view, value)
           case "toggle": return views[id].map(scriptMacToggleControl) == true
+          case "scroll":
+            guard let y = value.flatMap(Double.init) else { return false }
+            let start = CFAbsoluteTimeGetCurrent()
+            guard scriptAppScroll(self, id, y) else { return false }
+            timingsMs.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+          case "scroll-settle": return scriptAppScrollSettle(self, id)
           case "contextmenu":
             guard let view = views[id] else { return false }
             let mid = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
@@ -957,13 +963,6 @@ final class SessionView: SessionViewBase {
           guard parts.count >= 2 else { continue }
           let name = parts[1].lowercased()
           applyWindowScheme(name == "dark" ? 2 : name == "light" ? 1 : 0)
-        case "scroll":
-          guard let y = value.flatMap(Double.init), let id = targetId() else { continue }
-          let start = CFAbsoluteTimeGetCurrent()
-          guard scriptAppScroll(self, id, y) else { continue }
-          timingsMs.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
-        case "scroll-settle":
-          guard let id = targetId(), scriptAppScrollSettle(self, id) else { continue }
         case "hover":
           guard let id = targetId(), let v = views[id], v.window === pointerRoot.window else {
             continue
