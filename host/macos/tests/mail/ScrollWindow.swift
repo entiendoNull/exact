@@ -527,6 +527,23 @@ extension ExactMacAppDelegate {
       let path = mask.path, path.contains(CGPoint(x: 120, y: 30)),
       !path.contains(CGPoint(x: 1, y: 1))
     else { fatalError("rounded strip clipped at the wrong size") }
+    func stripPixel() -> NSColor {
+      let rect = strip.convert(CGRect(x: 188, y: 18, width: 2, height: 2), to: host)
+      let pixels = host.bitmapImageRepForCachingDisplay(in: rect)!
+      host.cacheDisplay(in: rect, to: pixels)
+      return pixels.colorAt(x: 0, y: 0)!.usingColorSpace(.sRGB)!
+    }
+    host.applyWindowScheme(1)
+    let filled = stripPixel()
+    guard filled.redComponent > max(filled.greenComponent, filled.blueComponent) + 0.25 else {
+      fatalError("expected red strip, got \(filled)")
+    }
+    host.applyWindowScheme(2)
+    let dark = stripPixel()
+    guard dark.greenComponent > max(dark.redComponent, dark.blueComponent) + 0.25 else {
+      fatalError("expected green strip in dark mode, got \(dark)")
+    }
+    host.applyWindowScheme(0)
     move("rows", 83)
     expect("status", "1:80:1:row:0:83:r2:3")
     move("rows", 83)
@@ -545,6 +562,10 @@ extension ExactMacAppDelegate {
     expect("status", "2:100:5:row:0:0:r0:0")
     move("strip", 240)
     expect("page", "240:0:240:720:240")
+    let cleared = stripPixel()
+    guard cleared.blueComponent > max(cleared.redComponent, cleared.greenComponent) + 0.25 else {
+      fatalError("expected blue parent, got \(cleared)")
+    }
     func press(_ name: String) {
       guard let id = find(name), host.performAccessiblePress(id) else {
         fatalError("missing \(name)")

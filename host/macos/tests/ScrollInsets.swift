@@ -275,8 +275,9 @@ func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ po
   precondition(hit(4, 3) && !hit(1, 32))
   scroll.applyRoundedClip(radius: 2, border: NSEdgeInsets())
   precondition(hit(1, 32))
+  scroll.backgroundColor = .red
   scroll.resetForRecycle(oldId: 101, newId: 102, host: nil)
-  precondition(scroll.layer?.mask == nil && hit(1, 1))
+  precondition(scroll.layer?.mask == nil && scroll.backgroundColor == .clear && hit(1, 1))
 }
 
 @MainActor private func checkNestedWheels(in root: NSView) {
