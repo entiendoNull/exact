@@ -31,7 +31,7 @@ final class GrowingTextArea: SceneTextArea {
       }
     }
 
-    override var text: String! {
+    override var text: String? {
       didSet { if line != nil && markedTextRange == nil { applyLineMetrics() } }
     }
 

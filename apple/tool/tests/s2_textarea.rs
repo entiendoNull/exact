@@ -676,7 +676,7 @@ struct TextAreaProbeMain {
       let baseline = input.textInputText
       let delivered = "e\u{301}"
       let live = "é"
-      input.textInputText = delivered
+      input.text = delivered
       let posts = g_posted_texts.count
       if let field = input as? UITextField {
         host.edit(field)
@@ -688,7 +688,7 @@ struct TextAreaProbeMain {
         "one edit must post the original bytes once for editor \(id), live \(Array(input.textInputText.utf8)), outputs \(g_posted_texts)")
       host.settleFields([id])
       check(input.textInputText.utf8.elementsEqual(delivered.utf8), "a queued edit was rolled back")
-      input.textInputText = live
+      input.text = live
       host.settleFields([])
       check(input.textInputText.utf8.elementsEqual(live.utf8), "a newer spelling was overwritten")
       host.dirtyFields[id] = live
@@ -757,7 +757,7 @@ struct TextAreaProbeMain {
       let original = area.frame
       for lines in [2, 3, 4, 5, 6, 5, 4, 3, 2, 1] {
         let count = g_posted_texts.count
-        if lines > area.text.count { area.insertText("\n") } else { area.deleteBackward() }
+        if lines > area.textInputText.count { area.insertText("\n") } else { area.deleteBackward() }
         let expected = "A" + String(repeating: "\n", count: lines - 1)
         check(g_posted_texts.count == count + 1 && g_posted_texts.last?.1 == expected,
           "each insert or delete must deliver the complete value once")
@@ -895,7 +895,7 @@ struct TextAreaProbeMain {
 
     for replace in [false, true] {
       host.textViewDidBeginEditing(changeArea)
-      changeArea.text += "!"
+      changeArea.text = changeArea.textInputText + "!"
       host.textViewDidChange(changeArea)
       check(host.textInputChangeDraftPending(UInt32(3)), "draft must exist before the scene changes")
       s.header.revision += 1
@@ -962,7 +962,7 @@ struct TextAreaProbeMain {
     area.textInputApplyEnabled(true, editable: true, readonly: false)
     for id: UInt32 in [1, 2] {
       let field = host.views[id] as! any TextInputView
-      field.textInputText = "a🌊z"
+      field.text = "a🌊z"
       let words: [(UInt32, UInt32)] = [(61, id), (62, 1), (63, 3), (64, 120), (65, 3)]
       let before = g_posted_texts.count
       check(host.applyFieldCommands(owner, ExactSceneAcknowledgement(commands: words)),
@@ -992,7 +992,7 @@ struct TextAreaProbeMain {
     for (kind, word) in live {
       TextReplacement.consume(&pending, kind, word) { edit in
         for invalid in [NSRange(location: -1, length: 1), NSRange(location: 0, length: -1)] {
-          check(edit.ranges(in: area.text, selected: invalid) == nil, "accepted negative range")
+          check(edit.ranges(in: area.textInputText, selected: invalid) == nil, "accepted negative range")
         }
       }
     }

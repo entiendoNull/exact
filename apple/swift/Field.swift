@@ -1,11 +1,9 @@
 import UIKit
 
-/// Shared controlled-input surface implemented by `UITextField` and `SceneTextArea` (`UITextView`)
-/// so IME composition guards, controlled-value sync, styling, and input/change/blur posting obey
-/// one semantics (`LLP 1245.000` S2, `P11`).
+/// Both editor types defer controlled writes during composition (LLP 1245.000 S2).
 @MainActor
 protocol TextInputView: UIView, UITextInput {
-  var textInputText: String { get set }
+  var text: String? { get set }
   var textInputIsEditing: Bool { get }
   var textInputIsEnabled: Bool { get }
   var textInputHost: SessionView? { get }
@@ -22,6 +20,9 @@ protocol TextInputView: UIView, UITextInput {
     _ spell: UITextSpellCheckingType, _ secure: Bool
   ) -> Bool
 }
+extension TextInputView {
+  var textInputText: String { text ?? "" }
+}
 extension Snapshot {
   // A native editor can cross its own header cover. The scene still checks
   // modal ownership, other covers and authored inert ancestors.
@@ -32,10 +33,6 @@ extension Snapshot {
   }
 }
 extension UITextField: TextInputView {
-  var textInputText: String {
-    get { text ?? "" }
-    set { text = newValue }
-  }
   var textInputIsEditing: Bool { isEditing }
   var textInputIsEnabled: Bool { isEnabled }
   var textInputHost: SessionView? { delegate as? SessionView ?? searchFieldOwner(self) }
@@ -252,7 +249,7 @@ extension SessionView: UITextFieldDelegate {
     let composing = input.markedTextRange != nil
     retireField(id, input)
     input.textInputResetRecycled()
-    if !composing { input.textInputText = "" }
+    if !composing { input.text = "" }
   }
   func retireField(_ id: UInt32, _ input: TextInputView) {
     if let field = input as? UITextField { clearUnpostedFieldCapture(field) }
@@ -261,7 +258,7 @@ extension SessionView: UITextFieldDelegate {
     clearTextInputChange(id)
     clearTextInputHeldKeys(id)
     clearTextInputPrivateCapture(id)
-    if input.textInputIsSecure { input.textInputText = "" }
+    if input.textInputIsSecure { input.text = "" }
   }
   func readTextInput(_ id: UInt32, _ input: TextInputView) -> String {
     worked("field-read", id)
@@ -294,7 +291,7 @@ extension SessionView: UITextFieldDelegate {
         }
       }
     } else {
-      input.textInputText = value
+      input.text = value
     }
     if let field = input as? UITextField { clearUnpostedFieldCapture(field) }
     clearTextInputPrivateCapture(id)

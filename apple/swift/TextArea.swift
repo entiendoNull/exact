@@ -7,7 +7,7 @@ import UIKit
 @MainActor
 class SceneTextArea: UITextView, TextInputView {
   let placeholderLabel = UILabel()
-  private var editingActive = false
+  fileprivate var editingActive = false
   fileprivate var sceneTraits: UIAccessibilityTraits = []
 
   // Even an empty assignment to UIKit suppresses the live keyboard focus trait.
@@ -33,7 +33,7 @@ class SceneTextArea: UITextView, TextInputView {
     preconditionFailure("create a SceneTextArea from scene revision state")
   }
 
-  override var text: String! { didSet { syncPlaceholderVisibility() } }
+  override var text: String? { didSet { syncPlaceholderVisibility() } }
   override var font: UIFont? {
     didSet {
       placeholderLabel.font = font
@@ -63,12 +63,7 @@ class SceneTextArea: UITextView, TextInputView {
   func syncPlaceholderVisibility() {
     placeholderLabel.isHidden = hasText || (placeholderLabel.text?.isEmpty ?? true)
   }
-  func setEditingActive(_ active: Bool) { editingActive = active }
 
-  var textInputText: String {
-    get { text ?? "" }
-    set { text = newValue }
-  }
   var textInputIsEditing: Bool { editingActive || isFirstResponder }
   var textInputIsEnabled: Bool { isUserInteractionEnabled && isEditable }
   var textInputHost: SessionView? { delegate as? SessionView }
@@ -136,7 +131,7 @@ extension SessionView: UITextViewDelegate {
   }
   func textViewDidBeginEditing(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }
-    area.setEditingActive(true)
+    area.editingActive = true
     textInputDidBegin(area)
   }
   func textViewDidChange(_ textView: UITextView) {
@@ -151,7 +146,7 @@ extension SessionView: UITextViewDelegate {
   }
   func textViewDidEndEditing(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }
-    area.setEditingActive(false)
+    area.editingActive = false
     textInputDidEnd(area)
   }
 }

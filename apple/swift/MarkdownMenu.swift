@@ -23,7 +23,7 @@ extension SessionView {
     let items = markdownFormats(source, range).map { title, command, checked in
       UIAction(title: title, state: checked ? .on : .off) { [weak self, weak area] _ in
         guard let self, let area, area.isFirstResponder, permits(self, area),
-          area.text.utf8.elementsEqual(source.utf8),
+          area.text?.utf8.elementsEqual(source.utf8) == true,
           let edit = markdownEdit(area.textStorage, range, command)
         else { return }
         area.selectedRange = edit.span
