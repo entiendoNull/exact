@@ -1430,7 +1430,8 @@ extension ExactMacAppDelegate {
   }
 
   @MainActor private func checkTruncatedSubjects(in document: NSView) {
-    let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 308, height: 28))
+    // Offscreen rows defer drawing until they approach the viewport.
+    let label = SceneTextView(frame: document.visibleRect)
     document.addSubview(label)
     defer { label.removeFromSuperview() }
     let subject = "Customer escalation: missing recurring events in the shared calendar"
