@@ -25,9 +25,11 @@ func publishTextAreaSelection(_ editor: SceneTextAreaView) {
       editor.selectedRange() == range, range.location != NSNotFound
     else { return }
     // Inline attachments can occupy one displayed unit and many source units.
-    let (source, start) = editor.sourceForInsertion(at: range.location)
-    let end = range.length == 0 ? start : editor.sourceForInsertion(at: NSMaxRange(range)).1
-    guard let request = fieldSelectionRequest(start, end) else { return }
+    var selection = range
+    let source = editor.sourceForSelection(&selection)
+    guard let request = fieldSelectionRequest(selection.location, NSMaxRange(selection)) else {
+      return
+    }
     let target = ExactSceneTarget(
       revision: scene.header.revision, node: id, generation: node.generation)
     if postAppNativeEventWithRequest(

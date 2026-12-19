@@ -7,11 +7,14 @@ const EDITOR: &str = r#"component App:
     draft = v
   action moved(e: InputEvent):
     report = `${e.value} ${e.selectionStart} ${e.selectionEnd} ${e.selectionDirection}`
+  action mark(label: string):
+    report = label
   view:
     column:
       textarea aria-label="Notes" value=draft input=edit selectionchange=moved
       textarea aria-label="Other" value=draft input=edit
       text report
+      textarea aria-label="Summary" value=draft input=edit selectionchange=mark("moved")
 "#;
 
 fn open(source: &str) -> Result<exact_core_engine::CoreEngine, String> {
@@ -49,7 +52,7 @@ fn textarea_selection_reports_source_offsets_only_to_its_editor() {
     let mut scene = Snapshot::default();
     show(&mut engine, &mut scene);
     let kids = &scene.item(scene.tables().roots[0]).unwrap().children;
-    let (field, other, result) = (kids[0], kids[1], kids[2]);
+    let (field, other, result, summary) = (kids[0], kids[1], kids[2], kids[3]);
     let listens = |node| {
         scene
             .row::<exact_scene::FieldHints>(node)
@@ -58,11 +61,15 @@ fn textarea_selection_reports_source_offsets_only_to_its_editor() {
             .selection_change
     };
     assert_eq!((listens(field), listens(other)), (1, 0));
-    for (start, end, expected) in [(1, 3, "B🌊c 1 3 none"), (4, 4, "B🌊c 4 4 none")] {
+    for (node, start, end, expected) in [
+        (field, 1, 3, "B🌊c 1 3 none"),
+        (field, 4, 4, "B🌊c 4 4 none"),
+        (summary, 1, 3, "moved"),
+    ] {
         let target = exact_scene::Target::new(
             scene.header.revision,
-            field,
-            scene.item(field).unwrap().node.generation,
+            node,
+            scene.item(node).unwrap().node.generation,
         );
         assert_eq!(select(&mut engine, target, start, end), Verdict::Accepted);
         show(&mut engine, &mut scene);

@@ -464,7 +464,7 @@ fn slice1b_verifies_tier2_exgl_fields_and_virtualized_list_work_laws() {
     );
     assert_eq!(fields_probe["tracking_areas"].as_u64(), Some(1));
     assert_eq!(fields_probe["key_loop_rebuilds"].as_u64(), Some(0));
-    assert_eq!(fields_probe["script"]["field_views"].as_u64(), Some(2));
+    assert_eq!(fields_probe["script"]["field_views"].as_u64(), Some(3));
     assert_eq!(fields_probe["script"]["steps"].as_u64(), Some(2));
 
     // 3. 1,000-row virtualized list benchmark app exercising cursor moves (`press`),
@@ -1358,10 +1358,12 @@ fn build_window_fixture(
         ),
         (config.store || app.join("app.ts").is_file(), "Calls"),
         (selected.scroll, "Scroll"),
+        (selected.scroll, "ScrollReports"),
         (selected.scroll, "RowRecycle"),
         (menus, "Menus"),
         (selected.field, "DragDrop"),
         (selected.field, "Field"),
+        (selected.textarea_selection, "TextAreaSelection"),
         (selected.recipient_fields, "Recipients"),
         (selected.workspace, "Workspace"),
         (selected.workspace, "Documents"),
@@ -1387,6 +1389,9 @@ fn build_window_fixture(
     }
     if selected.box_shadow && selected.native_hints {
         compile.args([host.join("BoxShadow.swift"), work.join("ShadowWire.swift")]);
+    }
+    if selected.textarea_selection {
+        compile.arg(ws.join("apple/swift/FieldSelection.swift"));
     }
     if selected.tier2 {
         compile.arg(ws.join("apple/selection/GlyphLayout.swift"));
@@ -1432,11 +1437,11 @@ fn build_window_fixture(
     home
 }
 
-fn run_window(home: &tempfile::TempDir, name: &str, argument: Option<&str>) {
+fn run_window<'a>(home: &tempfile::TempDir, name: &str, args: impl IntoIterator<Item = &'a str>) {
     let root = home.path().canonicalize().unwrap();
     let executable = root.join(format!("{name}.app/Contents/MacOS/{name}"));
     let result = Command::new(executable)
-        .args(argument)
+        .args(args)
         .current_dir(&root)
         .env("HOME", &root)
         .env("CFFIXED_USER_HOME", &root)
@@ -1469,4 +1474,5 @@ mod select;
 #[path = "buttons/mod.rs"]
 mod buttons;
 
+mod cold_boot;
 mod geometry;

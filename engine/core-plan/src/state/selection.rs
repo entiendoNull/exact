@@ -11,7 +11,7 @@ pub(super) fn event_args(
 ) -> &[exact_plan::Value] {
     use exact_plan::EventKind::*;
     match kind {
-        Pointerdown | Pointermove | Pointerup if remaining == 0 => &[],
+        Pointerdown | Pointermove | Pointerup | Selectionchange if remaining == 0 => &[],
         #[cfg(exact_geometry_observers)]
         Resize | Intersect => &args[..args.len().min(remaining)],
         _ => args,

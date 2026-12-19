@@ -259,10 +259,13 @@ pub(super) fn native_view_payload(
         }
         let set = properties.carried()?;
         let hatch = column_text(set.as_ref(), PropId::Hatch)?;
+        let data = column_text(set.as_ref(), PropId::Dataset)?;
+        if *hatch == "navigation-bar" {
+            return data.with_str(|dataset| Some(format!("navigation-bar\0{dataset}")));
+        }
         if *hatch != "arranged-panes" {
             return None;
         }
-        let data = column_text(set.as_ref(), PropId::Dataset)?;
         return data.with_str(|dataset| {
             exact_core_plan::presentation::pane_layout(dataset)?;
             Some(format!("arranged-panes\0{dataset}"))

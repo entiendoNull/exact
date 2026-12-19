@@ -2416,6 +2416,15 @@
           "LLP 1253.000 D3. Disable smart quotes (1), smart dashes (2) or text replacement (4)."
         ],
         [
+          "search",
+          "u32",
+          [
+            0,
+            1
+          ],
+          "An authored search input (`input type=\"search\"`), independent of keyboard or return-key overrides."
+        ],
+        [
           "secure",
           "u32",
           [
@@ -2680,6 +2689,14 @@
         [
           "owner",
           "u32"
+        ],
+        [
+          "stop_always",
+          "u32",
+          [
+            0,
+            1
+          ]
         ],
         [
           "x_align",
@@ -5461,8 +5478,8 @@
     ]
   },
   "audio_version_bit": 65536,
-  "native_version": 253,
-  "admission_version": 254,
+  "native_version": 275,
+  "admission_version": 276,
   "field_traits": {
     "content": [
       [
@@ -5971,6 +5988,7 @@
     "scrollbar_width": "indicators",
     "scroll_snap_type": "snap",
     "scroll_snap_align": "snap",
+    "scroll_snap_stop": "snap",
     "glass_tint": "material",
     "box_shadow": "shadows",
     "background_image": "gradients",
@@ -6106,8 +6124,8 @@
   },
   "vector_version": 225,
   "typography_vector_version": 226,
-  "native_vector_version": 255,
-  "admission_vector_version": 256,
+  "native_vector_version": 277,
+  "admission_vector_version": 278,
   "vector_kinds": [
     {
       "name": "Svg",
