@@ -9,17 +9,17 @@ use exact_apple_tool::{
     build::{scene_catalogue, CapturedInputs, CoreArchivePlan},
     selection,
 };
-use exact_core_plan::{host_facts::reads_window, native_tables, presentation::grouped_row};
 use exact_plan::Plan;
 use exact_schema::{NodeType, PropId, StyleId};
 
 // The flags used to generate Swift links and the template's capability set
 // come from one declaration. Destructure Core exhaustively so new archive
 // inputs require a compatibility decision.
+// Group capabilities by whether the dynamic dev host links them.
 macro_rules! selection_flags {
     (
-        core { $($core:ident: $linked:literal,)* }
-        swift { $($flag:ident: $enabled:literal $(=> $name:literal)?,)* }
+        core { $($linked:literal => [$($core:ident,)*],)* }
+        swift { $($enabled:literal => [$($flag:ident $(=> $name:literal)?,)*],)* }
     ) => {
         /// Resolved single-archive build selection for a macOS Core product (`P11`).
         #[derive(Clone, Debug, Default)]
@@ -33,17 +33,17 @@ macro_rules! selection_flags {
             pub launch: Vec<String>,
             pub(crate) world_selector: String,
             pub captured: Option<CapturedInputs>,
-            $(pub $flag: bool,)*
+            $($(pub $flag: bool,)*)*
             pub no_std: bool,
         }
 
         /// Full-capability selection for the cached dynamic-core `ExactDevHost.app` template.
         pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             SelectedPlan {
-                $($flag: $enabled,)*
+                $($($flag: $enabled,)*)*
                 no_std: false,
                 archive_plan: CoreArchivePlan {
-                    $($core: $linked,)*
+                    $($($core: $linked,)*)*
                     target: macos_target_triple().to_owned(),
                     deployment_target: Some(minimum_os.to_owned()),
                     catalogue: "rust-vectors-admission-images".to_owned(),
@@ -72,20 +72,20 @@ macro_rules! selection_flags {
         impl SelectedPlan {
             pub(crate) fn emit_swift_flags(&self, swift: &mut String) {
                 use std::fmt::Write;
-                $(
+                $($(
                     $(writeln!(swift, "let {}: Bool = {}", $name, self.$flag).unwrap();)?
-                )*
+                )*)*
             }
 
             pub(crate) fn capabilities(&self) -> std::collections::BTreeSet<&'static str> {
                 let CoreArchivePlan {
                     target: _, deployment_target: _, catalogue: _, piece: _,
-                    mac_store, mac_store_package, mac_store_sources, $($core,)*
+                    mac_store, mac_store_package, mac_store_sources, $($($core,)*)*
                 } = &self.archive_plan;
                 let mut flags = std::collections::BTreeSet::new();
                 let mut add = |name, enabled: bool| flags.extend(enabled.then_some(name));
-                $(add(stringify!($flag), self.$flag);)*
-                $(add(concat!("core.", stringify!($core)), *$core);)*
+                $($(add(stringify!($flag), self.$flag);)*)*
+                $($(add(concat!("core.", stringify!($core)), *$core);)*)*
                 add("image_load", self.image_events.load);
                 add("image_error", self.image_events.error);
                 add("captured_clock", self.captured.is_some_and(|c| c.clock));
@@ -101,147 +101,64 @@ macro_rules! selection_flags {
 
 selection_flags! {
     core {
-        development: true,
-        images: true,
-        worlds: false,
-        tier2: false,
-        gestures: false,
-        tier2_stress_lab: false,
-        literal_colours: true,
-        debug_info: false,
-        appkit_host: true,
-        mac_reader: false,
-        mac_markdown: true,
-        geometry_observers: true,
-        host_requires_std: true,
-        ibex_carrier: false,
-        app_modules: false,
-        app_module_views: false,
-        worker_haptics: false,
-        wakelock: false,
-        orientationlock: false,
-        audio: false,
-        clipboard_writer: false,
-        bar_menus: false,
-        arrangement: false,
-        key_routes: false,
-        file_picker: false,
-        bound_path: true,
-        date_picker: true,
-        select_control: false,
-        switch_control: false,
-        wall_clock: true,
-        button_metrics: false,
-        root_settings: false,
+        true => [
+            development, images, literal_colours, appkit_host, mac_markdown,
+            geometry_observers, host_requires_std, bound_path, date_picker, wall_clock,
+        ],
+        false => [
+            worlds, tier2, gestures, tier2_stress_lab, debug_info, mac_reader,
+            ibex_carrier, app_modules, app_module_views, worker_haptics, wakelock,
+            orientationlock, audio, clipboard_writer, bar_menus, arrangement, key_routes,
+            file_picker, select_control, switch_control, button_metrics, root_settings,
+        ],
     }
     swift {
-        worker_engine: false,
-        typography: true => "macosHasTypography",
-        custom_fonts: true,
-        font_families: true,
-        native_hints: true,
-        scene_admission: true => "macosHasSceneAdmission",
-        caret_color: true,
-        appearance: true,
-        visual_effects: true => "macosHasVisualEffects",
-        snap: true => "macosHasSnap",
-        scroll_indicators: true => "macosHasScrollIndicators",
-        scroll_policy: true,
-        scroll_positions: true,
-        scroll_geometry: true,
-        scroll: true => "macosHasScroll",
-        virtual_lists: true,
-        pinned_headers: true,
-        grouped_rows: true,
-        viewport: true,
-        system_scheme: true,
-        window_content_insets: true,
-        screen_insets: true,
-        native_chain: true,
-        opening_cover: false,
-        window_page: true,
-        window_name: true,
-        keep_running: true,
-        accessory: true,
-        image_edges: true,
-        symbol_paint: true,
-        field: true,
-        recipient_fields: true,
-        markdown_editor: true,
-        textarea: true,
-        textarea_selection: true,
-        growing_textarea: true,
-        form_controls: true,
-        tab_strips: true,
-        radio_strips: true,
-        choice_states: true,
-        vectors: true,
-        vector_metrics: true,
-        transport: true,
-        clock: true,
-        frame_timers: true,
-        heading: true,
-        test_identifiers: true => "macosHasTestIdentifiers",
-        router: true => "macosHasRouter",
-        route_sheets: true,
-        route_inspectors: false,
-        menus: true,
-        dock: true,
-        status_items: true,
-        tooltips: true,
-        tab_indices: true,
-        return_presses: true,
-        retain_focus: true,
-        dialogs: true => "macosHasDialogs",
-        dialog_commands: true,
-        toggle_events: true => "macosHasToggleEvents",
-        shortcuts: true,
-        opening_keys: false,
-        ordered_keys: false,
-        prepare_editor: false,
-        select_text: true,
-        replace_text: true,
-        context_menus: true,
-        multi_window: true => "macosHasMultiWindow",
-        host_commands: true,
-        share: true,
-        open_url: true,
-        reveal: true,
-        window_commands: true,
-        page_zoom: true,
-        nav_chrome: true => "macosHasNavChrome",
-        navigation_scroll: true,
-        header_search: true,
-        hrefs: true => "macosHasHrefs",
-        drag_links: true,
-        local_drops: true,
-        spring_links: true,
-        material: true => "macosHasMaterial",
-        box_shadow: true,
-        gradient: true,
-        text_selection: true,
-        inline_paragraphs: true,
-        transform: true,
-        fades: true,
-        transitions: true,
-        layout_transitions: true,
-        hover: true,
-        pointer: true,
-        mouse_press: true,
-        field_keys: true,
-        editor_keys: true,
-        key_capture: true,
-        focus_ring_override: true,
-        video: true,
-        video_controls: false,
-        webview: false,
-        prewarm_reader: false,
-        native_views: false,
-        worlds: false,
-        origin: false => "macosUsesOrigin",
-        workspace: true,
-        styled_measure: true,
-        tier2: false,
+        true => [
+            typography => "macosHasTypography",
+            custom_fonts, font_families, native_hints,
+            scene_admission => "macosHasSceneAdmission",
+            caret_color, appearance,
+            visual_effects => "macosHasVisualEffects",
+            snap => "macosHasSnap",
+            scroll_indicators => "macosHasScrollIndicators",
+            scroll_policy, scroll_positions, scroll_geometry,
+            scroll => "macosHasScroll",
+            virtual_lists, pinned_headers, grouped_rows, viewport, system_scheme,
+            window_content_insets, screen_insets, native_chain, window_page, window_name,
+            keep_running, accessory, image_edges, symbol_paint,
+            field, recipient_fields, markdown_editor, textarea, growing_textarea,
+            textarea_selection,
+            form_controls, tab_strips, radio_strips, choice_states,
+            vectors, vector_metrics, transport, clock, frame_timers, heading,
+            test_identifiers => "macosHasTestIdentifiers",
+            router => "macosHasRouter",
+            route_sheets,
+            menus, dock, status_items, tooltips, tab_indices, return_presses, retain_focus,
+            dialogs => "macosHasDialogs",
+            dialog_commands,
+            toggle_events => "macosHasToggleEvents",
+            shortcuts,
+            select_text, replace_text,
+            context_menus,
+            multi_window => "macosHasMultiWindow",
+            host_commands, share, open_url, reveal, window_commands, page_zoom,
+            nav_chrome => "macosHasNavChrome",
+            navigation_scroll, header_search,
+            hrefs => "macosHasHrefs",
+            drag_links, local_drops, spring_links,
+            material => "macosHasMaterial",
+            box_shadow, gradient, text_selection, inline_paragraphs,
+            transform, fades, transitions, layout_transitions,
+            hover, pointer, mouse_press, field_keys, editor_keys, key_capture,
+            focus_ring_override,
+            video, workspace, styled_measure,
+        ],
+        false => [
+            worker_engine, opening_cover, route_inspectors, opening_keys, ordered_keys,
+            prepare_editor, video_controls, webview, prewarm_reader, native_views, worlds,
+            origin => "macosUsesOrigin",
+            tier2,
+        ],
     }
 }
 
@@ -319,8 +236,7 @@ pub(crate) fn select_with_modules(
     };
     let images = selection::native(plan, "Image") || s.vectors;
     s.reveal = exact_core_link::plan_uses_element_scroll(plan);
-    let has_command = |target: &str| exact_core_plan::any_command(plan, |name, _| name == target);
-    s.share = has_command("share");
+    s.share = exact_core_plan::any_command(plan, |name, _| name == "share");
     s.open_url = exact_core_plan::open_url_required(plan);
     s.host_commands =
         exact_core_link::plan_uses_host_commands(plan) || s.reveal || s.share || s.open_url;
@@ -367,8 +283,11 @@ pub(crate) fn select_with_modules(
     s.video_controls = s.video && exact_core_link::plan_uses_video_controls(plan);
     (s.window_content_insets, s.screen_insets) = selection::appkit_window_insets(plan);
     s.system_scheme = selection::reads_resource(plan, "exactViewport", &["prefersColorScheme"]);
-    let insets = s.window_content_insets || s.screen_insets;
-    s.viewport = s.page_zoom || s.system_scheme || insets || selection::appkit_viewport(plan);
+    s.viewport = s.page_zoom
+        || s.system_scheme
+        || s.window_content_insets
+        || s.screen_insets
+        || selection::appkit_viewport(plan);
     s.mouse_press = plan.takes_mouse_record();
     let has_style = |id: StyleId| {
         plan.bindings
@@ -389,23 +308,40 @@ pub(crate) fn select_with_modules(
     let native_input = s.hover || s.pointer || s.mouse_press || s.field_keys || geometry_observers;
     s.scroll_policy = has_props(&exact_schema::safe_area::SCROLL_PROPERTIES);
     s.scroll_geometry = selection::geometry_scroll(plan);
-    let controls = s.native_views || s.dialogs || s.form_controls || s.context_menus;
-    let shown = controls || native_input || s.hrefs;
-    s.route_inspectors = !plan.route_inspectors.is_empty();
-    let chrome = s.menus || s.tooltips || s.nav_chrome || s.route_inspectors;
-    let geometry = s.scroll_geometry || s.scroll_policy || s.viewport;
-    let media = s.image_events.any() || s.webview || s.video;
-    let focus = s.focus_ring_override || s.tab_indices || s.return_presses || s.retain_focus;
-    let markdown = markdown_reader || s.markdown_editor;
-    let text = s.growing_textarea || markdown;
-    let motion = s.snap || s.fades || s.transform;
-    let effects = s.visual_effects || s.material || s.box_shadow;
-    let interaction = shown || focus || text || s.host_commands || s.scene_admission;
-    let presentation = chrome || geometry || media || motion || effects;
-    s.native_hints = interaction
-        || presentation
+    let shown = s.native_views
+        || s.dialogs
+        || s.form_controls
+        || s.context_menus
+        || native_input
+        || s.hrefs;
+    s.native_hints = shown
+        || !plan.route_inspectors.is_empty()
+        || s.scroll_geometry
+        || s.scroll_policy
+        || s.image_events.any()
+        || s.growing_textarea
+        || s.focus_ring_override
+        || markdown_reader
+        || s.markdown_editor
         || selection::native_hints(plan)
-        || text_input_has(PropId::Type);
+        || text_input_has(PropId::Type)
+        || s.menus
+        || s.tooltips
+        || s.tab_indices
+        || s.return_presses
+        || s.retain_focus
+        || s.scene_admission
+        || s.host_commands
+        || s.visual_effects
+        || s.snap
+        || s.nav_chrome
+        || s.material
+        || s.box_shadow
+        || s.fades
+        || s.transform
+        || s.webview
+        || s.video
+        || s.viewport;
 
     s.scroll = selection::native(plan, "Scroll");
     s.field = selection::native(plan, "Field");
@@ -437,7 +373,6 @@ pub(crate) fn select_with_modules(
     let bound_path = s.vectors
         && (0..plan.nodes.len() as u32).any(|i| exact_vector::lower::has_bound_path(plan, i));
 
-    let rich_text = s.webview || markdown || s.custom_fonts;
     s.archive_plan = CoreArchivePlan {
         target: macos_target_triple().to_owned(),
         deployment_target: Some(config.minimum_os.clone()),
@@ -451,7 +386,13 @@ pub(crate) fn select_with_modules(
         appkit_host: true,
         mac_markdown: markdown_reader,
         geometry_observers,
-        host_requires_std: rich_text || s.multi_window || s.host_commands || s.test_identifiers,
+        host_requires_std: s.webview
+            || markdown_reader
+            || s.markdown_editor
+            || s.custom_fonts
+            || s.multi_window
+            || s.host_commands
+            || s.test_identifiers,
         ibex_carrier,
         app_modules,
         app_module_views: local_views,
@@ -476,28 +417,36 @@ pub(crate) fn select_with_modules(
     // Every selected entry must accept a WorkerSession. Companions with
     // direct engine access stay on the ordinary captured session.
     s.virtual_lists = s.scroll && exact_core_plan::lists::uses_window(plan);
-    let worker_scroll = s.scroll && (s.virtual_lists || config.workspace.is_some());
-    s.worker_engine = config.worker_engine && release && worker_scroll && !s.no_std;
-    let keys = native_tables::key_listeners(plan);
+    s.worker_engine = config.worker_engine
+        && release
+        && s.scroll
+        && !s.no_std
+        && (s.virtual_lists || config.workspace.is_some());
+    let keys = exact_core_plan::native_tables::key_listeners(plan);
     let keyboard = s.key_capture || s.shortcuts || keys.any;
     s.editor_keys = s.field && s.key_capture || keys.editor;
-    s.select_text = s.host_commands && has_command("selectText");
-    s.replace_text = s.field && has_command("setRangeText");
-    let explicit_focus = s.host_commands
-        && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0);
-    let can_focus = s.select_text || s.replace_text || selection::autofocus(plan) || explicit_focus;
+    s.select_text =
+        s.host_commands && exact_core_plan::any_command(plan, |name, _| name == "selectText");
+    s.replace_text =
+        s.field && exact_core_plan::any_command(plan, |name, _| name == "setRangeText");
+    let can_focus = s.select_text
+        || s.replace_text
+        || selection::autofocus(plan)
+        || (s.host_commands
+            && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0));
     s.prepare_editor = keyboard && can_focus && s.field && uses_shared_editor(plan);
     // A handler can remove its editor or change the first eligible listener
     // without issuing a focus command.
-    let listeners = s.editor_keys || keys.multiple || (s.shortcuts && (s.field || keys.any));
-    let changes_editor = || {
-        exact_core_plan::any_command(plan, |name, _| {
-            matches!(name, "focus" | "blur" | "setRangeText")
-        })
-    };
     s.ordered_keys = s.worker_engine
         && keyboard
-        && (can_focus || listeners || (s.host_commands && changes_editor()));
+        && (can_focus
+            || s.editor_keys
+            || (s.shortcuts && (s.field || keys.any))
+            || keys.multiple
+            || (s.host_commands
+                && exact_core_plan::any_command(plan, |name, _| {
+                    matches!(name, "focus" | "blur" | "setRangeText")
+                })));
     s.archive_plan.mac_reader = s.worker_engine && s.webview;
 
     s.worker_font_weights = worker_font_weights(plan);
@@ -506,16 +455,21 @@ pub(crate) fn select_with_modules(
     s.scroll_indicators = selection::scroll_indicators(plan);
     s.scroll_positions = has_props(&[PropId::ScrollLeft, PropId::ScrollTop]);
     s.pinned_headers = s.scroll && selection::pinned_headers(plan);
-    s.grouped_rows = plan.bindings.iter().any(|b| grouped_row(&b));
+    s.grouped_rows = plan
+        .bindings
+        .iter()
+        .any(|b| exact_core_plan::presentation::grouped_row(&b));
     s.native_chain = selection::native_chain(plan);
-    s.opening_cover = s.worker_engine && s.viewport && native_tables::opening_viewport_cover(plan);
+    s.opening_cover = s.worker_engine
+        && s.viewport
+        && exact_core_plan::native_tables::opening_viewport_cover(plan);
     s.keep_running = config.window.keep_running;
     s.accessory = config.accessory;
     s.window_name = selection::reads_resource(plan, exact_plan::page::SOURCE, &["name"]);
     s.window_page = plan
         .resources
         .iter()
-        .any(|row| reads_window(plan, row, None));
+        .any(|row| exact_core_plan::host_facts::reads_window(plan, row, None));
     s.symbol_paint = has_style(StyleId::SymbolRendering);
     s.image_edges = has_prop(PropId::SafeAreaExtend);
     s.recipient_fields = text_input_has(PropId::Multiple);
@@ -526,9 +480,10 @@ pub(crate) fn select_with_modules(
         AccessibilityPressed,
         AccessibilitySelected,
     ]);
-    s.vector_metrics = s.vectors && native_tables::bound_vector_metrics(plan);
+    s.vector_metrics = s.vectors && exact_core_plan::native_tables::bound_vector_metrics(plan);
     s.frame_timers = plan.timers.iter().any(|t| t.frame);
     s.heading = selection::heading(plan);
+    s.route_inspectors = !plan.route_inspectors.is_empty();
     s.route_sheets = s.router && selection::route_sheets(plan);
     s.dock = s.menus && plan_uses_menu_placement(plan, "dock");
     s.status_items = s.menus && plan_uses_menu_placement(plan, "status");

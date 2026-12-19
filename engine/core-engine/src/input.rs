@@ -713,6 +713,18 @@ where
                 };
                 self.deliver_action(id, event, Some(payload), writes)
             }
+            NativeEvent::FieldSelection => {
+                let Some(id) = self
+                    .live_native_slot(target, true)
+                    .filter(|&id| session.handler(id, event_kind).is_some())
+                else {
+                    return Verdict::Dropped;
+                };
+                let Some(record) = gesture_commit::field_selection(request, value) else {
+                    return Verdict::Dropped;
+                };
+                self.deliver_action_args(id, event_kind, &[record], writes)
+            }
             NativeEvent::DragStart | NativeEvent::DragEnd => {
                 if request != 0 || !value.is_empty() {
                     return Verdict::AppRefused;
@@ -765,18 +777,6 @@ where
                     _ => None,
                 };
                 self.deliver_action(id, event_kind, payload, writes)
-            }
-            NativeEvent::FieldSelection => {
-                let Some(id) = self.live_native_slot(target, true) else {
-                    return Verdict::Dropped;
-                };
-                if session.handler(id, event_kind).is_none() {
-                    return Verdict::Dropped;
-                }
-                let Some(record) = gesture_commit::field_selection(request, value) else {
-                    return Verdict::Dropped;
-                };
-                self.deliver_action_args(id, event_kind, &[record], writes)
             }
             #[cfg(exact_geometry_observers)]
             NativeEvent::Resize | NativeEvent::Intersect => {

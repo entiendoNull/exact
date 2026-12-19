@@ -111,8 +111,8 @@ fn legacy_native_identity_matrix() {
             | NativeEvent::Load
             | NativeEvent::ImageError
             | NativeEvent::Message
-            | NativeEvent::FieldSelection
             | NativeEvent::Toggle
+            | NativeEvent::FieldSelection
             | NativeEvent::IntrinsicSize
             | NativeEvent::Submit
             | NativeEvent::PointerDown
