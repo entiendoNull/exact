@@ -55,3 +55,36 @@ pub(super) fn recipe_with_options(
     let plan = selected.ios_plan(development, (catalogue, target, piece), false);
     core_archive_recipe(directory, &plan, links).unwrap()
 }
+
+#[test]
+fn only_a_fixed_literal_uses_the_text_session() {
+    let literal = contract::compile("component App:\n  view:\n    text \"Other text\"\n").unwrap();
+    let boxes = contract::compile("component App:\n  view:\n    box:\n      text \"Other text\"\n")
+        .unwrap();
+    for (plan, development, updates, expected) in [
+        (&literal, false, false, "session"),
+        (&literal, true, false, "transport"),
+        (&literal, false, true, "transport"),
+        (&boxes, false, false, "transport"),
+    ] {
+        let mut selected = Selected::for_build(&BuildAction::Link, development);
+        selected.delivery_check = updates;
+        let piece = selected.base_session(plan);
+        let (_, registry) = register_plan(&mut selected, plan);
+        let archive = selected
+            .archive(
+                Path::new("/out"),
+                Options {
+                    development,
+                    ..Options::release(false)
+                },
+                Path::new("/catalogue"),
+                ("rust", "aarch64-apple-ios", piece),
+                false,
+            )
+            .unwrap();
+        assert!(archive.ends_with(format!("libexact_apple_{expected}.a")));
+        assert_eq!(registry.contains(OPENS), expected == "session");
+        assert_eq!(registry.contains("fixedTextRoot"), expected == "session");
+    }
+}
