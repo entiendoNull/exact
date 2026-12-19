@@ -134,15 +134,20 @@ extension ExactMacAppDelegate {
       let bottom = min(scroll.flippedDoc.bounds.height, frame.maxY + room)
       return frame.height == 36 && top >= clip.minY && bottom <= clip.maxY
     }
-    func key(
-      _ label: String, _ value: String, _ code: UInt16, command: Bool = false,
-      repeated: Bool = false, awaitRow: Int? = nil, expecting: (String, String)? = nil
-    ) {
-      let event = NSEvent.keyEvent(
+    func keyEvent(_ value: String, _ code: UInt16, command: Bool = false, repeated: Bool = false)
+      -> NSEvent
+    {
+      NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: command ? .command : [],
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: repeated,
         keyCode: code)!
+    }
+    func key(
+      _ label: String, _ value: String, _ code: UInt16, command: Bool = false,
+      repeated: Bool = false, awaitRow: Int? = nil, expecting: (String, String)? = nil
+    ) {
+      let event = keyEvent(value, code, command: command, repeated: repeated)
       measure(label, awaitRow: awaitRow, expecting: expecting) {
         if command {
           precondition(host.performKeyEquivalent(with: event), "shortcut not delivered")
@@ -363,16 +368,8 @@ extension ExactMacAppDelegate {
       }
       expect("body-value", "a")
       if cycle == 0 {
-        let italic = NSEvent.keyEvent(
-          with: .keyDown, location: .zero, modifierFlags: .command,
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false,
-          keyCode: 34)!
-        let link = NSEvent.keyEvent(
-          with: .keyDown, location: .zero, modifierFlags: .command,
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false,
-          keyCode: 40)!
+        let italic = keyEvent("i", 34, command: true)
+        let link = keyEvent("k", 40, command: true)
         editor.setMarkedText(
           "あ", selectedRange: NSRange(location: 1, length: 0),
           replacementRange: editor.selectedRange())
@@ -421,6 +418,8 @@ extension ExactMacAppDelegate {
           else { fatalError("palette key availability should be \(available)") }
         }
         checkPaletteKey(false)
+        // The worker can echo the edit before AppKit closes the event's undo group.
+        until("composition undo group") { editor.editorUndo.groupingLevel == 0 }
         guard host.performKeyEquivalent(with: link), editor.string == "a[海🌊]()",
           editor.selectedRange() == NSRange(location: 7, length: 0)
         else { fatalError("the app took the composer link shortcut: \(editor.string)") }
@@ -435,6 +434,7 @@ extension ExactMacAppDelegate {
         editor.setSelectedRange(NSRange(location: 2, length: 0))
         precondition(host.performKeyEquivalent(with: link))
         until("remove link") { text("body-value") == "a海🌊" }
+        until("link removal undo group") { editor.editorUndo.groupingLevel == 0 }
         editor.setSelectedRange(selection)
         precondition(host.performKeyEquivalent(with: italic), "italic not routed to composer")
         let source = editor.string
@@ -705,12 +705,7 @@ extension ExactMacAppDelegate {
     for (direction, row) in [("k", 144), ("j", 160)] {
       let code: UInt16 = direction == "k" ? 40 : 38
       for _ in 0..<16 {
-        let event = NSEvent.keyEvent(
-          with: .keyDown, location: .zero, modifierFlags: [],
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, characters: direction, charactersIgnoringModifiers: direction,
-          isARepeat: true, keyCode: code)!
-        host.keyDown(with: event)
+        host.keyDown(with: keyEvent(direction, code, repeated: true))
       }
       until("burst " + direction) {
         text("cursor") == "Thread \(row)" && selectionVisible(row)
