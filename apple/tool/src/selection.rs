@@ -593,8 +593,8 @@ mod fields;
 pub use exact_origin_state::time::reads_wall_clock;
 pub use fields::{date_picker, growing_textarea, markdown_editor, textarea};
 pub(crate) use fields::{
-    field_completion, field_handles, field_insets, field_policy, field_submit, secure_field_text,
-    DatePickers,
+    field_completion, field_handles, field_insets, field_policy, field_submit, markdown_menu,
+    secure_field_text, DatePickers,
 };
 
 fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> bool {

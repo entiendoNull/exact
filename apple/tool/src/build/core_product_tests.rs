@@ -840,7 +840,7 @@ fn markdown_menu_survives_core_registration() {
         let mut header = String::from("catalogue");
         registered_product(&plan, product, true, false, &mut header);
         swift_hooks::link_markdown(
-            crate::selection::markdown_editor(&plan),
+            swift_hooks::markdown_source(&plan, crate::selection::textarea(&plan), false),
             &mut Vec::new(),
             &mut header,
         );

@@ -517,7 +517,7 @@ pub(crate) fn select_with_modules(
     };
     let text_input_has = |prop| node_has(NodeType::TextInput, prop);
     let markdown_reader = node_has(NodeType::Text, PropId::Markup);
-    let markdown_editor = text_input_has(PropId::Markup);
+    let markdown_editor = selection::markdown_editor(plan);
     let focus_ring_override = config.store || exact_core_plan::uses_focus_ring_override(plan);
     let growing_textarea = selection::growing_textarea(plan);
     let image_events = exact_apple_tool::build::ImageEvents::select(plan, images, false);

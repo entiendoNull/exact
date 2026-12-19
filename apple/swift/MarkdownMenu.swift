@@ -5,14 +5,18 @@ func markdownSelectionMenu(
   _ editor: UITextView, range: NSRange, suggested: [UIMenuElement],
   isCurrent: @escaping @MainActor () -> Bool
 ) -> UIMenu? {
-  guard editor.isEditable, editor.markedTextRange == nil, range.length > 0,
-    editor.selectedRange == range, let source = editor.text, isCurrent()
-  else { return nil }
+  func permits(_ view: UITextView) -> Bool {
+    // A discontiguous selection can have the same enclosing range.
+    if #available(iOS 26.0, *), view.selectedRanges.count != 1 { return false }
+    return view.isEditable && view.markedTextRange == nil && view.selectedRange == range
+      && isCurrent()
+  }
+  guard range.length > 0, permits(editor), let source = editor.text else { return nil }
   let items = markdownFormats(source, range).map { title, command, checked in
     UIAction(title: title, state: checked ? .on : .off) { [weak editor] _ in
       // The field may have been recycled or changed since the menu was presented.
-      guard let editor, editor.isFirstResponder, editor.isEditable, editor.markedTextRange == nil,
-        editor.selectedRange == range, editor.text.utf8.elementsEqual(source.utf8), isCurrent(),
+      guard let editor, editor.isFirstResponder, permits(editor),
+        editor.text.utf8.elementsEqual(source.utf8),
         let edit = markdownEdit(editor.textStorage, range, command)
       else { return }
       editor.selectedRange = edit.span
