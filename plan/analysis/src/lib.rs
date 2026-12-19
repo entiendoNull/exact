@@ -40,6 +40,8 @@ pub mod transport {
 }
 
 pub use exact_plan::orientation;
+use exact_plan::{Plan, TypeKind, Value};
+use viewport::Viewport;
 
 /// The press handler's router write-set fact for a node site, shared with web projection.
 pub fn press_writes_router_at(plan: &exact_plan::Plan, site: exact_plan::NodesId) -> Option<bool> {
@@ -75,7 +77,6 @@ pub fn press_writes_router(plan: &exact_plan::Plan) -> bool {
 /// `ty`'s zero (LLP 1054.000.002 D1): `0`, `""`, `false`, `()`, `none`, `[]`,
 /// and a record's fields' zeros in order.
 pub fn type_zero(plan: &exact_plan::Plan, ty: exact_plan::TypesId) -> Option<exact_plan::Value> {
-    use exact_plan::{TypeKind, Value};
     let row = plan.types.get(ty.0 as usize)?;
     Some(match row.kind {
         TypeKind::Number => Value::Number(0.0),
@@ -114,15 +115,14 @@ pub fn resource_placeholder(
         None if placeholder_row => None,
         // The publication target is known before activation. Other page
         // facts keep their type zeros until the host supplies them.
-        None if plan.str(row.source) == page::SOURCE
-            && row.gate.is_empty()
-            && plan.type_(row.ty).kind == exact_plan::TypeKind::Record =>
-        {
-            use exact_plan::Value;
+        None if row.gate.is_empty() && plan.reads_platform(row) => {
             let fields = plan.type_(row.ty).fields.iter().map(|id| {
                 let field = plan.field(id);
                 match plan.str(field.name) {
-                    "platform" => Some(Value::str(plan.page_platform(page::Platform::Web))),
+                    "platform" => {
+                        let value = Value::str(plan.page_platform(page::Platform::Web));
+                        value.conforms(plan, field.ty).then_some(value)
+                    }
                     _ => type_zero(plan, field.ty),
                 }
             });
@@ -130,6 +130,67 @@ pub fn resource_placeholder(
         }
         None => type_zero(plan, row.ty),
     }
+}
+
+/// Build the initial resource values and placeholder flags for a static SSR snapshot.
+pub fn static_resources(plan: &Plan) -> Result<(Vec<Option<Value>>, Vec<bool>), String> {
+    let mut values = Vec::with_capacity(plan.resources.len());
+    let mut is_placeholder = Vec::with_capacity(plan.resources.len());
+    let viewport = Viewport::default();
+    for row in &plan.resources {
+        let initial = (plan.str(row.source) == viewport::SOURCE)
+            .then(|| viewport_record(plan, row.ty, viewport))
+            .flatten()
+            .or_else(|| {
+                (row.initial.len != 0)
+                    .then(|| Value::from_bytes(plan.bytes(row.initial)).ok())
+                    .flatten()
+            });
+        if let Some(val) = initial {
+            values.push(Some(val));
+            is_placeholder.push(false);
+        } else {
+            let placeholder = resource_placeholder(plan, row, &values, false);
+            if placeholder.is_none()
+                && plan.reads_platform(row)
+                && row.gate.is_empty()
+                && row.placeholder.is_none()
+                && row.placeholder_value.len == 0
+            {
+                return Err(format!(
+                    "Include {:?} in the enum for {}.platform or declare the field as a string",
+                    plan.page_platform(page::Platform::Web),
+                    plan.str(row.name)
+                ));
+            }
+            is_placeholder.push(placeholder.is_some());
+            values.push(placeholder);
+        }
+    }
+    Ok((values, is_placeholder))
+}
+
+fn viewport_record(plan: &Plan, ty: exact_plan::TypesId, viewport: Viewport) -> Option<Value> {
+    let row = plan.type_(ty);
+    if row.kind != TypeKind::Record {
+        return None;
+    }
+    let mut fields = Vec::with_capacity(row.fields.len as usize);
+    for field in row.fields.iter().map(|id| plan.field(id)) {
+        fields.push(match plan.str(field.name) {
+            "safeAreaTop" | "safeAreaRight" | "safeAreaBottom" | "safeAreaLeft" => {
+                Value::Number(0.0)
+            }
+            "segments" => Value::list(Vec::new()),
+            "gpuTier" => Value::str("none"),
+            "accessibilityTextSize" if plan.type_(field.ty).kind == TypeKind::Bool => {
+                Value::Bool(false)
+            }
+            "accessibilityTextSize" => Value::Number(1.0),
+            other => viewport.field(other)?,
+        });
+    }
+    Some(Value::record(fields))
 }
 
 #[cfg(test)]

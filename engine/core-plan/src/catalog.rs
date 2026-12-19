@@ -33,6 +33,26 @@ pub enum AdmissionHost {
 }
 
 impl AdmissionHost {
+    // Portable previews may request native metrics without a presenter.
+    // Several hosts share web metrics.
+    #[cfg(not(exact_core_product))]
+    pub(crate) fn page_platform(
+        self,
+        column: Option<crate::StyleColumn>,
+    ) -> exact_plan::page::Platform {
+        use crate::StyleColumn::*;
+        use exact_plan::page::Platform;
+        match (self, column) {
+            (Self::UIKit, _) | (Self::Portable, Some(Ios)) => Platform::Ios,
+            (Self::AppKit, _) | (Self::Portable, Some(Mac)) => Platform::Macos,
+            (Self::AndroidCanvas | Self::AndroidHybrid, _) | (Self::Portable, Some(Material)) => {
+                Platform::Android
+            }
+            (Self::Gtk, _) => Platform::Linux,
+            (Self::Portable, _) => Platform::HOST,
+        }
+    }
+
     pub(crate) fn supports_clipboard(self) -> bool {
         matches!(
             self,

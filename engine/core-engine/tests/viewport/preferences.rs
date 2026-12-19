@@ -224,6 +224,16 @@ component App:
     }
 }
 
+fn check_platform(plan: &Plan, column: exact_core_plan::StyleColumn, target: &str) {
+    let mut inputs = host(sample_at(390., 844.).viewport());
+    inputs.column = column;
+    let mut engine = CoreEngine::new(plan, 1, inputs).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    assert_eq!(node_text(&mut engine, &scene, "platform"), target);
+}
+
 #[test]
 fn page_platform_uses_the_publication_target_on_the_first_frame() {
     let dir = tempfile::tempdir().unwrap();
@@ -240,15 +250,6 @@ component App:
     )
     .unwrap();
     use exact_core_plan::StyleColumn;
-    let check = |plan: Plan, column, target: &str| {
-        let mut inputs = host(sample_at(390., 844.).viewport());
-        inputs.column = column;
-        let mut engine = CoreEngine::new(plan, 1, inputs).unwrap();
-        engine.open("/").unwrap();
-        let mut scene = Snapshot::default();
-        sync_snapshot(&mut engine, &mut scene);
-        assert_eq!(node_text(&mut engine, &scene, "platform"), target);
-    };
     let plan = contract::compile_path(&path).unwrap();
     let portable = plan.encode();
     let mut session = contract::CompileSession::new();
@@ -266,8 +267,52 @@ component App:
             let value = exact_plan::Value::record(vec![exact_plan::Value::str(target)]);
             assert_eq!(snapshot.resource("page"), Some(&value));
         }
-        check(plan.redecode().unwrap(), StyleColumn::Web, target);
+        check_platform(&plan.redecode().unwrap(), StyleColumn::Web, target);
     }
-    check(plan.clone(), StyleColumn::Ios, "ios");
-    check(plan, StyleColumn::Material, "android");
+    check_platform(&plan, StyleColumn::Ios, "ios");
+    check_platform(&plan, StyleColumn::Material, "android");
+}
+
+const MOBILE_PAGE: &str = r#"enum Platform = *"android" | "ios"
+type Page = { platform: Platform }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    text page.platform testId="platform"
+"#;
+
+#[test]
+fn page_platform_is_selected_before_mobile_enum_admission() {
+    use exact_core_plan::StyleColumn;
+    let plan = compile(MOBILE_PAGE);
+    check_platform(&plan, StyleColumn::Ios, "ios");
+    check_platform(&plan, StyleColumn::Material, "android");
+}
+
+#[cfg(feature = "ssr")]
+#[test]
+fn static_snapshot_refuses_a_page_platform_outside_its_enum() {
+    let plan = compile(MOBILE_PAGE);
+    let result = exact_core_engine::project_static_snapshot(&plan, &[]);
+    assert!(result.is_err_and(|why| why.contains("\"web\"") && why.contains("page.platform")));
+}
+
+#[test]
+fn unread_page_platform_keeps_host_admission() {
+    let plan = compile(
+        r#"enum Platform = *"web" | "android"
+type Page = { platform: Platform, onLine: bool }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    text (page.onLine ? "Online" : "Offline")
+"#,
+    );
+    use exact_plan::page::Platform;
+    let mut inputs = host(sample_at(390., 844.).viewport());
+    inputs.column = exact_core_plan::StyleColumn::Material;
+    assert_eq!(
+        CoreEngine::new(plan, 1, inputs).is_ok(),
+        matches!(Platform::HOST, Platform::Android | Platform::Web)
+    );
 }

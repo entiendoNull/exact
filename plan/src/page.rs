@@ -67,16 +67,74 @@ impl crate::Plan {
         fallback.name()
     }
 
-    /// Only a page declaring this field needs a target in a hostless run.
+    /// A projection reads just its field. Passing the page as a record
+    /// exposes every field to its consumer.
+    pub fn reads_platform(&self, row: &crate::ResourcesRow) -> bool {
+        use crate::bytecode::{instructions_of, Instruction};
+        use crate::Opcode;
+        use alloc::vec::Vec;
+        if self.str(row.source) != SOURCE || self.type_(row.ty).kind != crate::TypeKind::Record {
+            return false;
+        }
+        let Some(field) = self
+            .type_(row.ty)
+            .fields
+            .iter()
+            .position(|id| self.str(self.field(id).name) == "platform")
+        else {
+            return false;
+        };
+        let Some(index) = self.resources.iter().position(|r| r.name == row.name) else {
+            return false;
+        };
+        let loads_page = |op: Instruction, aliases: &[bool]| match op.op {
+            Opcode::LoadResource => op.args[0] == index as u64,
+            Opcode::LoadDerive => aliases.get(op.args[0] as usize) == Some(&true),
+            _ => false,
+        };
+        // A derive can forward the record unchanged. Count the field at
+        // the caller, skipping one body per alias even when code is shared.
+        let mut aliases = Vec::new();
+        let mut forwarded = Vec::new();
+        for derive in &self.derives {
+            let mut ops = instructions_of(self.code_at(derive.body)).flatten();
+            let alias = ops.next().is_some_and(|op| loads_page(op, &aliases))
+                && ops.next().is_some_and(|op| op.op == Opcode::Return)
+                && ops.next().is_none();
+            aliases.push(alias);
+            if alias {
+                forwarded.push(derive.body);
+            }
+        }
+        let mut read = false;
+        self.each_code(&mut |body| {
+            if read || body.len == 0 {
+                return;
+            }
+            if let Some(i) = forwarded.iter().position(|code| *code == body) {
+                forwarded.swap_remove(i);
+                return;
+            }
+            let mut ops = instructions_of(self.code_at(body)).flatten().peekable();
+            while let Some(op) = ops.next() {
+                if !loads_page(op, &aliases) {
+                    continue;
+                }
+                if ops
+                    .peek()
+                    .is_none_or(|next| next.op != Opcode::Field || next.args[0] == field as u64)
+                {
+                    read = true;
+                    break;
+                }
+            }
+        });
+        read
+    }
+
+    /// Whether this preview needs a publication target.
     pub fn reads_page_platform(&self) -> bool {
-        self.resources.iter().any(|row| {
-            self.str(row.source) == SOURCE
-                && self
-                    .type_(row.ty)
-                    .fields
-                    .iter()
-                    .any(|id| self.str(self.field(id).name) == "platform")
-        })
+        self.resources.iter().any(|row| self.reads_platform(row))
     }
 }
 

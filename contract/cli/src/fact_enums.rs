@@ -36,7 +36,7 @@ fn answers(source: &str, field: &str) -> &'static [&'static str] {
 
 pub(super) fn check(
     plan: &Plan,
-    source: &str,
+    row: &exact_plan::ResourcesRow,
     field: &str,
     ty: TypesId,
     id: &'static str,
@@ -46,9 +46,11 @@ pub(super) fn check(
     if ty.kind != TypeKind::String || ty.fields.len == 0 {
         return Ok(());
     }
+    let source = plan.str(row.source);
     let platform = [plan.page_platform(page::Platform::Web)];
     let values = match (source, field) {
-        (page::SOURCE, "platform") => platform.as_slice(),
+        (page::SOURCE, "platform") if plan.reads_platform(row) => platform.as_slice(),
+        (page::SOURCE, "platform") => &[page::Platform::Web.name()],
         _ => answers(source, field),
     };
     for &answer in values {

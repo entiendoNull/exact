@@ -26,7 +26,7 @@ use exact_plan::{
 };
 use exact_plan_kernel_helpers::bridge;
 pub(crate) use helpers::row_keys_for;
-use helpers::{parse_core_row_keys, static_resources, with_row_address};
+use helpers::{parse_core_row_keys, with_row_address};
 pub use index::PlanIndex;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
@@ -148,9 +148,9 @@ impl EvalState {
         }
     }
 
-    fn load_static_resources(&mut self, mark_pending: bool) {
+    fn load_static_resources(&mut self, mark_pending: bool) -> Result<(), String> {
         let plan = &self.index.plan;
-        let (values, placeholders) = static_resources(plan);
+        let (values, placeholders) = exact_plan_analysis::static_resources(plan)?;
         self.resources = values.into_iter().map(OnceCell::from).collect();
         self.current_resources = if mark_pending {
             self.pending_resources = placeholders.clone();
@@ -163,6 +163,7 @@ impl EvalState {
                 .collect()
         };
         self.resource_is_placeholder = placeholders;
+        Ok(())
     }
 
     fn init_slots(&mut self, include: impl Fn(usize, &exact_plan::SlotsRow) -> bool) {
@@ -1043,7 +1044,7 @@ where
             let Some((pending, placeholder, current, value, failure)) =
                 session.resource_snapshot_at(i)
             else {
-                eval.load_static_resources(false);
+                eval.load_static_resources(false)?;
                 break;
             };
             eval.resources[i] = value.map(|v| OnceCell::from(Some(v))).unwrap_or_default();
@@ -1230,7 +1231,7 @@ pub fn project_static_snapshot_indexed(
         .transpose()?;
     let mut eval = EvalState::new(index, routes, 0.0);
     if !plan.resources.is_empty() {
-        eval.load_static_resources(true);
+        eval.load_static_resources(true)?;
     }
     if let (Some(router_slot), Some(r)) = (plan.router, eval.routes.as_deref()) {
         let initial = r.launch(url).or_else(|_| r.launch("/"))?;

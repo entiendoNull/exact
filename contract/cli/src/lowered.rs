@@ -891,7 +891,7 @@ fn compile_file_lowered_with_holes<'a>(
                     if plan.str(row.source) != exact_plan_analysis::page::SOURCE {
                         continue;
                     }
-                    if let Err(message) = bake::page_answer(plan, row.ty, cx.page_platform) {
+                    if let Err(message) = bake::page_answer(plan, row, cx.page_platform) {
                         let root = &checked.expanded.root;
                         let decl = root.resources.iter().find(|r| r.name == plan.str(row.name));
                         return Err(vec![contract_lower::LowerError {

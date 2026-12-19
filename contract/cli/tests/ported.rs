@@ -408,3 +408,57 @@ component App:
     let refused = session.check_target(&path, Some("web"), &mut report.files);
     assert_eq!(refused.err().unwrap()[0].id, "bake-page-field");
 }
+
+#[test]
+fn unread_page_platform_preserves_baked_bytes_and_diagnostics() {
+    let path = root().join("apps/hello/app.contract");
+    let source = r#"enum Platform = *"web" | "android"
+type Page = { platform: Platform, onLine: bool }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    text (page.onLine ? "Online" : "Offline")
+"#;
+    let mut session = contract::CompileSession::new();
+    session.set_contract_overlay(&path, source);
+    let mut report = session.check_path_source(&path, source);
+    assert!(report.ok, "{:?}", report.diagnostics);
+    let mut baked = |target| {
+        let PortCompiled::Ordinary(plan, _) = session
+            .check_target(&path, target, &mut report.files)
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        assert!(!plan.reads_page_platform());
+        let plan = contract::bake(plan, ()).unwrap();
+        let value = exact_plan::Value::from_bytes(plan.bytes(plan.resources[0].initial)).unwrap();
+        use exact_plan::Value;
+        assert_eq!(
+            value,
+            Value::record(vec![Value::str("web"), Value::Bool(true)])
+        );
+        plan.encode()
+    };
+    let reference = baked(None);
+    for target in ["android", "ios"] {
+        assert!(
+            baked(Some(target)) == reference,
+            "{target} changed the baked plan"
+        );
+    }
+}
+
+#[test]
+fn page_platform_follows_the_field_read_through_a_derive() {
+    let source = r#"type Page = { platform: string, onLine: bool }
+component App:
+  resource page = exactPage() as shape Page
+  derive facts = page
+  view:
+    text (facts.onLine ? "Online" : "Offline")
+"#;
+    assert!(!contract::compile(source).unwrap().reads_page_platform());
+    let reading = source.replace("facts.onLine", "facts.platform == \"web\"");
+    assert!(contract::compile(&reading).unwrap().reads_page_platform());
+}

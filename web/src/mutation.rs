@@ -25,6 +25,19 @@ pub(crate) fn large_view(shell: &Plan) -> bool {
         >= COLD_TRANSPORT_MIN_VIEW_ROWS
 }
 
+fn page_can_change_at_activation(plan: &Plan) -> bool {
+    if !plan.reads_page_platform() {
+        return false;
+    }
+    // A lone platform field is identical in both views. Resource status
+    // can still change as the placeholder becomes current.
+    plan.resources.len() > 1
+        || plan.type_(plan.resources[0].ty).fields.len > 1
+        || exact_plan::bytecode::instructions(&plan.code_bytes())
+            .flatten()
+            .any(|op| matches!(op.op, Opcode::PendingResource | Opcode::CurrentResource))
+}
+
 pub(crate) fn script(
     plan: &Plan,
     page: &mut Page,
@@ -563,11 +576,16 @@ pub(crate) fn script(
     });
     let adopt_rows = crate::viewport_list::adopt_rows(plan, development, startup);
     // Metadata lives in the document head. It has no cold child in the keyed pane.
-    let adopt_rows = if crate::head::enabled(plan) {
+    let mut adopt_rows: String = if crate::head::enabled(plan) {
         format!("if(parent.children.length!==rows.length)rows=rows.filter(row=>!row.attrs?.['data-head']);{adopt_rows}")
     } else {
         adopt_rows.into()
     };
+    // A live page fact can change the arm under a platform test. Leave a
+    // different site keyed as published so the first patch can retire it.
+    if platform && page_can_change_at_activation(plan) {
+        adopt_rows.push_str("if(node.dataset.k!==row.key)return;");
+    }
     let runtime = crate::control_emission::parts(
         &runtime,
         &[

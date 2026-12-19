@@ -7,7 +7,10 @@ use super::{zero, Plan, TypeKind, TypesId, Value};
 use crate::no_std_prelude::*;
 use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
-use exact_plan::{page::Page, Opcode, ResourcesRow, StrId};
+use exact_plan::{
+    page::{Page, Platform},
+    Opcode, ResourcesRow, StrId,
+};
 
 const MAX_JSON_DEPTH: usize = 32;
 
@@ -98,6 +101,8 @@ pub struct HostFacts {
     pub activities_linked: bool,
     /// Only a subscribed host supplies this field. A baked page has focus.
     pub window_page: Option<Page>,
+    #[cfg(not(exact_core_product))]
+    pub page_platform: Platform,
     /// Fixed before opening the route, including the root's initial tasks.
     #[cfg(any(exact_host_appkit, not(exact_core_product)))]
     pub window_name: Option<String>,
@@ -118,6 +123,8 @@ impl Default for HostFacts {
             delivery: DeliveryFacts::default(),
             activities_linked: false,
             window_page: None,
+            #[cfg(not(exact_core_product))]
+            page_platform: Platform::HOST,
             #[cfg(any(exact_host_appkit, not(exact_core_product)))]
             window_name: None,
             activities_json: None,
@@ -240,6 +247,10 @@ pub fn project_page(plan: &Plan, row: &ResourcesRow, facts: &HostFacts) -> Optio
         return None;
     }
     let page = facts.window_page.unwrap_or_default();
+    #[cfg(not(exact_core_product))]
+    let platform = facts.page_platform;
+    #[cfg(exact_core_product)]
+    let platform = Platform::HOST;
     let window_name = if cfg!(exact_host_appkit) { "main" } else { "" };
     #[cfg(any(exact_host_appkit, not(exact_core_product)))]
     let window_name = facts.window_name.as_deref().unwrap_or(window_name);
@@ -247,7 +258,7 @@ pub fn project_page(plan: &Plan, row: &ResourcesRow, facts: &HostFacts) -> Optio
         Some(match name {
             "name" => Value::str(window_name),
             "canShare" if NATIVE_SHARE => Value::Bool(true),
-            "platform" => Value::str(plan.page_platform(exact_plan::page::Platform::HOST)),
+            "platform" => Value::str(plan.page_platform(platform)),
             _ => page.field(name)?,
         })
     })

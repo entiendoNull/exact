@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 pub(crate) fn page_answer(
     plan: &Plan,
-    shape: exact_plan::TypesId,
+    row: &exact_plan::ResourcesRow,
     target: Option<page::Platform>,
 ) -> Result<Value, String> {
-    let ty = plan.type_(shape);
+    let ty = plan.type_(row.ty);
     if ty.kind != TypeKind::Record {
         return Err("exactPage() answers a record".into());
     }
@@ -23,6 +23,7 @@ pub(crate) fn page_answer(
         let name = plan.str(field.name);
         let value = match name {
             "name" => Value::str(""),
+            "platform" if !plan.reads_platform(row) => Value::str(page::Platform::Web.name()),
             "platform" => {
                 // A language check precedes target admission. Its enum must
                 // allow a known platform. A bake always supplies the target.
@@ -156,7 +157,7 @@ pub(super) fn host_fact_answer(
         s if s == page::SOURCE => {
             require_record()?;
             let target = plan.page_platform.unwrap_or(page::Platform::Web);
-            page_answer(plan, row.ty, Some(target))
+            page_answer(plan, row, Some(target))
                 .map(Some)
                 .map_err(unavailable)
         }

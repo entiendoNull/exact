@@ -1426,7 +1426,7 @@ fn fact_shape(
                     ),
                 });
             }
-            fact_enums::check(plan, source, field, plan.field(f).ty, id)?;
+            fact_enums::check(plan, row, field, plan.field(f).ty, id)?;
         }
     }
     Ok(())

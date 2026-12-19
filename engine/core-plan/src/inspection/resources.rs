@@ -61,6 +61,10 @@ pub(super) fn inspect<const SELECT: u32>(
         if let Some(project) = project {
             let mut facts = host_facts::HostFacts::default();
             facts.delivery.production = (host == AdmissionHost::UIKit).then_some(true);
+            #[cfg(not(exact_core_product))]
+            if p.page_platform.is_none() && p.reads_platform(r) {
+                facts.page_platform = host.page_platform(links.style_column);
+            }
             if project(p, r, &facts).is_none() {
                 missing_resource("resources.host-fact-fields");
             }

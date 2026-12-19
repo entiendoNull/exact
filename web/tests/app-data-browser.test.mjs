@@ -1038,3 +1038,35 @@ test('the visible row survives scrolling past virtual list padding', async () =>
     rmSync(app, {recursive: true, force: true});
   }
 }, 30000);
+
+test('a web platform branch mounts a live button when the page comes online', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-page-platform-'));
+  const site = join(app, 'site');
+  const browser = await suiteBrowser();
+  try {
+    copyFileSync('apps/hello/app.json', join(app, 'app.json'));
+    writeFileSync(join(app, 'app.contract'), `type Page = { platform: string, onLine: bool }
+component App:
+  state count = 0
+  resource page = exactPage() as shape Page
+  action increment:
+    count = count + 1
+  view:
+    column:
+      text \`\${count}\`
+      if page.platform == "web" && !page.onLine:
+        text "Offline"
+      else:
+        button "Add" press=increment
+`);
+    const page = await publishedPage(app, site, browser);
+    expect(readFileSync(join(site, 'index.html'), 'utf8').split('<script')[0]).toContain('>Offline<');
+    const add = page.locator('button', { hasText: 'Add' });
+    expect(await add.count(), await page.locator('body').innerHTML()).toBe(1);
+    await add.click();
+    await page.getByText('1', { exact: true }).waitFor();
+  } finally {
+    await browser.close();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 15000);
