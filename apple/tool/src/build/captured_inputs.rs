@@ -15,6 +15,7 @@ pub struct LinkSelection {
     pub companion: bool,
     pub accessible: bool,
     pub navigation: bool,
+    pub dialog_sheet: bool,
     pub core_in_app: bool,
     pub styled: bool,
     pub worker: bool,
@@ -96,6 +97,7 @@ impl CapturedInputs {
             companion,
             accessible,
             navigation,
+            dialog_sheet,
             core_in_app,
             styled,
             worker,
@@ -103,6 +105,7 @@ impl CapturedInputs {
     ) {
         let session = self.input_prefix(worker);
         let images = companion && !worker;
+        let controller = navigation || dialog_sheet;
         let mut emit = |selected: bool, name: &str, result: &str, args: &str| {
             if !selected {
                 return;
@@ -140,12 +143,12 @@ impl CapturedInputs {
             (navigation, "set_dual_screen", "void", "void *, bool"),
             (navigation, "set_fold_geometry", "void", "void *, bool, uint32_t, uint32_t"),
             (navigation, "attach_inspector", "int32_t", "void *, uint64_t, ExactContentOwnerId, bool"),
-            (navigation, "update_owner", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *"),
+            (controller, "update_owner", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *"),
             (navigation, "update_owner_with_keyboard", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float"),
-            (navigation, "update_controller", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *"),
+            (controller, "update_controller", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *"),
             (navigation, "set_modal_bounds", "int32_t", "void *, uint32_t, float, float"),
-            (navigation && native, "update_controller_chain", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *, const ExactNativeBand *, size_t"),
-            (navigation && native, "update_controller_regions", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *"),
+            (controller && native, "update_controller_chain", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *, const ExactNativeBand *, size_t"),
+            (controller && native, "update_controller_regions", "int32_t", "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *"),
             (navigation, "target_id", "const uint8_t *", length_out),
             (navigation, "sync_auth_fence", "bool", "void *"),
             (navigation, "take_window_intent", "uint32_t", "void *, const uint8_t **, size_t *, const uint8_t **, size_t *, bool *, uint64_t *"),
