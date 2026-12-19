@@ -13,9 +13,7 @@ pub use exact_scene::TransitionTiming;
 use exact_schema::{PropId, StyleId};
 use std::{borrow::Cow, collections::BTreeMap};
 
-/// Fallback in points for linking a grouped row before UIKit supplies
-/// its inset (LLP 1263.004 D5).
-pub const UIKIT_GROUPED_ROW_INSET: i32 = 20;
+pub use crate::UIKIT_GROUPED_ROW_INSET;
 
 /// Active policies, sorted by declaration, including drag handles and their targets.
 pub type Policies = Box<[(u32, Presentation)]>;

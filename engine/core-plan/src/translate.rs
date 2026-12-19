@@ -252,8 +252,8 @@ fn binding_in<const SELECT: u32>(
                             StyleValue::ControllerPadding(outer, inner)
                         }
                         _ => {
-                            let fixed = value.length(0).ok()??
-                                - crate::presentation::UIKIT_GROUPED_ROW_INSET * 64;
+                            let fixed =
+                                value.length(0).ok()?? - crate::UIKIT_GROUPED_ROW_INSET * 64;
                             StyleValue::Length(fixed.checked_add(inner)?)
                         }
                     })
