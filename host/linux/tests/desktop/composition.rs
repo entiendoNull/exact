@@ -69,7 +69,7 @@ fn settle_composition() {
     while context.iteration(false) {}
 }
 
-fn wait_for_editor_frame(window: &Window) {
+pub(super) fn wait_for_editor_frame(window: &Window) {
     let clock = window.frame_clock().unwrap();
     let frame = clock.frame_counter();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1156,6 +1156,59 @@ fn seeded_textarea_hint_stays_out_of_the_document() {
         })
         .collect();
     assert_eq!(edits, ["draft", ""]);
+    window.close();
+}
+
+#[gtk4::test]
+#[ignore = "requires a GTK display"]
+fn seeded_held_row_keeps_wheel_travel_when_focus_leaves() {
+    let host = note();
+    let (tx, _) = mpsc::channel();
+    let list = scroll::Scroll::new(target(&host, "title"), tx);
+    let window = Window::builder()
+        .child(&list.window)
+        .default_width(320)
+        .default_height(180)
+        .build();
+    list.apply(&Port {
+        extent: (320, 1600),
+        hide_bars: true,
+        quiet: None,
+        rows: Some((0, 1200)),
+        snap: Default::default(),
+    });
+    let axis = list.window.vadjustment();
+    let first = Button::with_label("First mounted");
+    list.content.put(&first, 0., 320.);
+    window.present();
+    wait_for_editor_frame(&window);
+    for child_first in [true, false] {
+        let row = Fixed::new();
+        let held = Button::with_label("Leaving");
+        row.put(&held, 0., 0.);
+        list.content.put(&row, 0., 48.);
+        axis.set_value(0.);
+        wait_for_editor_frame(&window);
+        window.set_focus_visible(false);
+        assert!(held.grab_focus());
+        held.set_state_flags(gtk4::StateFlags::ACTIVE, false);
+        axis.set_value(640.);
+        let mut retiring: [&Widget; 2] = [held.upcast_ref(), row.upcast_ref()];
+        if !child_first {
+            retiring.reverse();
+        }
+        native::restack(
+            semantics::siblings(&list.content, vec![first.clone().upcast()]),
+            retiring,
+            &gtk4::Overlay::new(),
+            &Default::default(),
+        );
+        wait_for_editor_frame(&window);
+        wait_for_editor_frame(&window);
+        assert!(list.window.is_focus(), "focus moved to an overscan row");
+        assert_eq!(axis.value(), 640.);
+        assert!(held.parent().is_none() && row.parent().is_none());
+    }
     window.close();
 }
 

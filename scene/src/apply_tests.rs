@@ -250,6 +250,8 @@ pub(super) fn populate_all_sides_for_node(
         sides.entries.insert(visit, (entry, format!("/item/{visit}")));
     }
     crate::populate_images(sides, node);
+    #[cfg(exact_audio)]
+    sides.audio_playback.insert(key, (AudioPlayback::new(node, 0.5, 1.5), String::new()));
     #[cfg(exact_native)]
     {
         sides
@@ -354,17 +356,6 @@ pub(super) fn populate_all_sides_for_node(
         sides.drop_targets.insert(key, (DropTarget::new(node, 4, 1, 1, 1), "link".into()));
         sides.press_cues.insert(key, (PressCue::new(node, 1), String::new()));
         sides.text_selections.insert(key, (TextSelection::new(node, 1), String::new()));
-        sides.system_bars.insert(key, (SystemBars::new(node, 1, 1, 1), String::new()));
-        sides
-            .scroll_policies
-            .insert(key, (ScrollPolicy { node, mode: 1, ..Default::default() }, String::new()));
-        sides
-            .view_margins
-            .insert(key, (ViewMargins { node, mode: 1, ..Default::default() }, String::new()));
-        sides.controller_margins.insert(
-            key,
-            (ControllerMargins { node, minimum: 1, ..Default::default() }, String::new()),
-        );
         let mut ramp = GradientRamp { count: 2, ..Default::default() };
         ramp.stops[0] = GradientStop::new(0., 0xff000000);
         ramp.stops[1] = GradientStop::new(1., 0xffffffff);
