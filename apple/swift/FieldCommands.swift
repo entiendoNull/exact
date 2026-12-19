@@ -3,10 +3,10 @@ import UIKit
 extension SessionView {
   // Concrete overloads are linked only for the commands the plan uses.
   @inline(__always) private func applyEditorCommand<T>(_: T, _: UInt32) {}
-  @inline(__always) private func selectRange<T>(_: T, _: UInt32, _: UInt32) {}
   @inline(__always) private func applyWindowScheme<T>(_ argument: T) {}
   @inline(__always) private func replaceTextCommand<T>(_ batch: T) -> Bool { false }
   @inline(__always) private func openURLCommand<T>(_ batch: T) {}
+  @inline(__always) private func selectRange<T>(_: T, _: UInt64?) {}
   @inline(__always) private func revealElement<T>(_ batch: T) {}
 
   @discardableResult
@@ -21,19 +21,17 @@ extension SessionView {
       context!.assumingMemoryBound(to: [(UInt32, UInt32)].self).pointee.append((kind, argument))
     }
     _ = withUnsafeMutablePointer(to: &commands) { buffer in
-      if var ack {
-        return acknowledgeFieldCommands(owner, &ack, buffer, receive)
-      }
+      if var ack { return acknowledgeFieldCommands(owner, &ack, buffer, receive) }
       return takeFieldCommands(owner, buffer, receive)
     }
+    let revision = snapshot?.header.revision
     var sharing = shareCommands(self)
     var explicit = false
     var start = commands.startIndex
     for (index, (kind, argument)) in commands.enumerated() {
       guard session == owner else { return true }
       switch kind {
-      case 1:
-        applyWindowScheme(argument)
+      case 1: applyWindowScheme(argument)
       case 2, 3, 60:
         explicit = true
         applyEditorCommand(kind, argument)
@@ -41,16 +39,10 @@ extension SessionView {
         revealElement(commands[start...index])
       case 65:
         if replaceTextCommand(commands[start...index]) { explicit = true }
-      case 68:
-        if index == start + 2, commands[start].0 == 66, commands[start + 1].0 == 67 {
-          selectRange(commands[start].1, commands[start + 1].1, argument)
-        }
-      case 48...52, 54, 55, 57, 58, 61...64, 66, 67:
-        continue
-      case 59:
-        openURLCommand(commands[start...index])
-      default:
-        sharing.apply(self, kind, argument)
+      case 73: selectRange(commands[start...index].suffix(7), revision)
+      case 48...52, 54, 55, 57, 58, 61...64, 67...72: continue
+      case 59: openURLCommand(commands[start...index])
+      default: sharing.apply(self, kind, argument)
       }
       start = index + 1
     }
@@ -62,6 +54,4 @@ private struct NoShareCommands {
   @inline(__always) func apply(_: SessionView, _: UInt32, _: UInt32) {}
 }
 
-@inline(__always) private func shareCommands<T: UIView>(_: T) -> NoShareCommands {
-  NoShareCommands()
-}
+@inline(__always) private func shareCommands<T: UIView>(_: T) -> NoShareCommands { .init() }

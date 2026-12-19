@@ -280,24 +280,28 @@ fn computed_icon_names_match_literal_symbols_in_the_window_and_its_rows() {
 }
 
 #[cfg(any(exact_host_appkit, target_os = "ios"))]
-fn mounted_editor_commands(actions: &str) -> (u32, Vec<super::HostCommand>) {
+#[test]
+fn ordered_range_replacement_resolves_the_newly_mounted_editor() {
     use super::*;
     use crate::failure_tests::{Host, Op};
-    let plan = contract::compile(&format!(
+    let plan = contract::compile(
         r#"component App:
   state visible = false
   state draft = "a🌊z"
   action show:
     visible = true
     focus("note")
-    {actions}
+    setSelectionRange("note", 1, 3)
+    setRangeText("note", "x", 1, 3, "end")
+    setRangeText("missing", "skip")
+    setRangeText("note", "backwards", 2, 1)
   view:
     column:
       button "Show" press=show testId="show"
       if visible:
         textarea id="note" testId="editor" bind=draft aria-label="Note"
-"#
-    ))
+"#,
+    )
     .unwrap();
     let mut host = Host::new(&plan);
     host.engine.open("/").unwrap();
@@ -308,22 +312,17 @@ fn mounted_editor_commands(actions: &str) -> (u32, Vec<super::HostCommand>) {
     let ack = host.last.take().unwrap();
     assert_eq!(host.engine.acknowledge(ack), Verdict::Accepted);
     let id = host.node("editor");
-    let commands = host.engine.take_acknowledged_host_commands(ack);
-    assert!(host.engine.take_host_commands().is_empty());
-    (id, commands)
-}
-
-#[cfg(any(exact_host_appkit, target_os = "ios"))]
-#[test]
-fn ordered_range_replacement_resolves_the_newly_mounted_editor() {
-    use super::*;
-    let (id, commands) = mounted_editor_commands(
-        r#"setRangeText("note", "x", 1, 3, "end")
-    setRangeText("missing", "skip")
-    setRangeText("note", "backwards", 2, 1)"#,
-    );
     let expected = [
         HostCommand::Focus(id),
+        HostCommand::TextRange(
+            id,
+            Box::new(TextRange {
+                offsets: [1, 3],
+                generation: host.scene.item(id).unwrap().node.generation,
+                revision: host.scene.header.revision,
+                mode: RangeMode::None,
+            }),
+        ),
         HostCommand::ReplaceText(
             id,
             Box::new(TextReplacement {
@@ -333,24 +332,8 @@ fn ordered_range_replacement_resolves_the_newly_mounted_editor() {
             }),
         ),
     ];
-    assert_eq!(commands, expected);
-}
-
-#[cfg(any(exact_host_appkit, target_os = "ios"))]
-#[test]
-fn selection_follows_focus_when_the_editor_mounts() {
-    use super::HostCommand;
-    let (id, commands) = mounted_editor_commands(
-        r#"setSelectionRange("missing", 0, 1)
-    setSelectionRange("note", 1, 3)"#,
-    );
-    assert_eq!(
-        commands,
-        [
-            HostCommand::Focus(id),
-            HostCommand::SelectionRange(id, [1, 3])
-        ]
-    );
+    assert_eq!(host.engine.take_acknowledged_host_commands(ack), expected);
+    assert!(host.engine.take_host_commands().is_empty());
 }
 
 #[test]
@@ -403,6 +386,222 @@ fn keyboard_policy_reads_the_plan_once_including_an_absent_declaration() {
             assert_eq!(engine.tests.policy_scans.get(), 2);
         }
     }
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
+#[test]
+fn selection_only_accepts_the_current_editor_and_measured_range() {
+    use super::*;
+    use crate::failure_tests::{Host, Op};
+    use HostCommand::{RemoveAllRanges, ReplaceText, TextRange};
+    let plan = contract::compile(
+        r#"component App:
+  state width = 0
+  action report(e: InputEvent):
+    width = rangeFrame("draft", e.selectionStart, e.selectionEnd).width
+  action inspect:
+    width = rangeFrame("draft", 1, 3).width
+  action select:
+    setSelectionRange("draft", 1, 3, "backward")
+    setRangeText("draft", "é", 1, 3, "select")
+    setRangeText("draft", "", -1, 2)
+    setSelectionRange("draft", -1, 2)
+    setRangeText("draft", "x", 4294967297.9, 4294967299)
+    removeAllRanges()
+  view:
+    column:
+      input id="draft" testId="draft" value="a🌊" aria-label="Draft" selectionchange=report
+      input id="other" testId="other" value="ab" aria-label="Other"
+      button "Select" testId="select" press=select
+      button "Inspect" testId="inspect" press=inspect
+      text width
+"#,
+    )
+    .unwrap();
+    let mut host = Host::new(&plan);
+    host.engine.open("/").unwrap();
+    host.apply(&Op::Present);
+    let node = host.node("draft");
+    let target = Target {
+        node,
+        generation: host.scene.item(node).unwrap().node.generation,
+        revision: host.scene.header.revision,
+    };
+    host.apply(&Op::Press("select"));
+    let _ = host.apply(&Op::Take);
+    let cmds = host.engine.take_host_commands();
+    let [TextRange(n, a), ReplaceText(_, b), TextRange(_, selection), ReplaceText(_, replacement), RemoveAllRanges] =
+        &cmds[..]
+    else {
+        panic!("unexpected command order {cmds:?}");
+    };
+    assert_eq!(*n, node);
+    assert_eq!(a.mode, RangeMode::Backward);
+    assert_eq!(a.offsets, [1, 3]);
+    assert_eq!(a.generation, target.generation);
+    assert_eq!(a.revision, target.revision);
+    assert_eq!(b.text, "é");
+    assert_eq!(selection.offsets, [u32::MAX, 2]);
+    assert_eq!(replacement.range, Some([1, 3]));
+    let send = |host: &mut Host, target, request| {
+        let event = Event::Native {
+            target,
+            kind: exact_scene::NativeEvent::SelectionChange,
+            request,
+            value: "1 3 backward change 4 2 12 18 3 20 8 18\na🌊".into(),
+        };
+        assert_eq!(host.engine.post(event), Verdict::Queued);
+        host.engine.run()
+    };
+    assert_eq!(
+        send(
+            &mut host,
+            Target {
+                generation: target.generation + 1,
+                ..target
+            },
+            1
+        ),
+        Verdict::Dropped
+    );
+    assert_eq!(send(&mut host, target, 3), Verdict::Accepted);
+    let width = |host: &Host| {
+        host.engine
+            .session
+            .as_ref()
+            .unwrap()
+            .slot_by_name("width")
+            .cloned()
+    };
+    assert_eq!(width(&host), Some(exact_plan::Value::Number(13.)));
+    assert_eq!(send(&mut host, target, 2), Verdict::Dropped);
+    // An unfocused field reports saved offsets without any glyphs.
+    let other = host.node("other");
+    let saved = Event::Native {
+        target: Target::new(
+            target.revision,
+            other,
+            host.scene.item(other).unwrap().node.generation,
+        ),
+        kind: exact_scene::NativeEvent::SelectionChange,
+        request: 4,
+        value: "0 1 forward change\nab".into(),
+    };
+    assert_eq!(host.engine.post(saved), Verdict::Queued);
+    assert_eq!(host.engine.run(), Verdict::Accepted);
+    assert_eq!(host.apply(&Op::Press("inspect")), "(Queued, Accepted)");
+    assert_eq!(width(&host), Some(exact_plan::Value::Number(13.)));
+    host.apply(&Op::Present);
+    assert_eq!(send(&mut host, target, 5), Verdict::Dropped);
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
+#[test]
+fn selection_replacement_publishes_the_final_input_once() {
+    use super::*;
+    use crate::failure_tests::{Host, Op};
+    let plan = contract::compile(
+        r#"component App:
+  state count = 0
+  state draft = ""
+  action edit(value: string, e: InputEvent):
+    if e.inputType == "insertReplacementText" && e.selectionStart == 1 && e.selectionEnd == 3:
+      count = count + 1
+    if value == e.value:
+      draft = value
+  view:
+    textarea id="draft" testId="draft" value=draft aria-label="Draft" input=edit
+"#,
+    )
+    .unwrap();
+    let mut host = Host::new(&plan);
+    host.engine.open("/").unwrap();
+    host.apply(&Op::Present);
+    let node = host.node("draft");
+    let target = Target {
+        node,
+        generation: host.scene.item(node).unwrap().node.generation,
+        revision: host.scene.header.revision,
+    };
+    let send = |host: &mut Host, value: &str| {
+        let event = Event::Native {
+            target,
+            kind: exact_scene::NativeEvent::RangeReplacement,
+            request: 1,
+            value: value.into(),
+        };
+        assert_eq!(host.engine.post(event), Verdict::Queued);
+        host.engine.run()
+    };
+    assert_eq!(
+        send(&mut host, "1\n🌊1 3 none measure\na🌊"),
+        Verdict::AppRefused
+    );
+    let record = "4\n🌊1 3 none measure\na🌊";
+    assert_eq!(send(&mut host, record), Verdict::Accepted);
+    assert_eq!(send(&mut host, record), Verdict::Dropped);
+    let session = host.engine.session.as_ref().unwrap();
+    assert_eq!(
+        session.slot(exact_plan::SlotsId(0)),
+        Some(&exact_plan::Value::Number(1.))
+    );
+    assert_eq!(
+        session.slot(exact_plan::SlotsId(1)),
+        Some(&exact_plan::Value::str("a🌊"))
+    );
+    // TextKit reports undo through the ordinary text path to the same input handler.
+    host.apply(&Op::Present);
+    assert_eq!(
+        host.apply(&Op::Type("draft", "".into())),
+        "(Queued, Accepted)"
+    );
+    let session = host.engine.session.as_ref().unwrap();
+    assert_eq!(
+        session.slot(exact_plan::SlotsId(1)),
+        Some(&exact_plan::Value::str(""))
+    );
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
+#[test]
+fn change_only_text_uses_the_commit_handlers_arity() {
+    use super::*;
+    use crate::failure_tests::{Host, Op};
+    let plan = contract::compile(
+        r#"component App:
+  state visits = ""
+  action scalar(value: string):
+    visits = visits + value
+  action commit(value: string, e: InputEvent):
+    match e.data:
+      some(data):
+        visits = "unexpected replacement"
+      none:
+        if value == e.value && e.inputType == "" && e.selectionStart == 0 && e.selectionEnd == 0 && e.selectionDirection == "none" && !e.checked && !e.cancelable && !e.isComposing:
+          visits = visits + value
+  view:
+    column:
+      input testId="scalar" change=scalar aria-label="Scalar"
+      input testId="record" change=commit aria-label="Record"
+      text visits
+"#,
+    )
+    .unwrap();
+    let mut host = Host::new(&plan);
+    host.engine.open("/").unwrap();
+    for field in ["scalar", "record"] {
+        host.apply(&Op::Present);
+        assert_eq!(
+            host.apply(&Op::Type(field, field.into())),
+            "(Queued, Accepted)",
+            "{field}"
+        );
+    }
+    let session = host.engine.session.as_ref().unwrap();
+    assert_eq!(
+        session.slot(exact_plan::SlotsId(0)),
+        Some(&exact_plan::Value::str("scalarrecord"))
+    );
 }
 
 /// A collapsing title repeats its report with the entire stack still mounted.

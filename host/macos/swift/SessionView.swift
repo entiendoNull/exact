@@ -54,7 +54,7 @@ final class SessionView: SessionViewBase {
   let sessionId: UInt64
   let isPrimaryWindow, rootedWindow: Bool
   var keyListeners = MacKeyListeners()
-  var editorKeys = MacEditorKeys()
+  var editorData = MacEditorData()
   var editorIdle = AppEditorIdle()
   var isWindowKey = false {
     didSet {
@@ -448,6 +448,7 @@ final class SessionView: SessionViewBase {
         if accepted {
           scrollGeometry.schedule(self)
           drainAppHostCommands(self, session, ack)
+          refreshAppSelection(self)
         }
       }
       drainClipboardWrites(self)
@@ -493,19 +494,16 @@ final class SessionView: SessionViewBase {
     refreshAllAppearances()
   }
 
-  @inline(__always) private func applyEditorRange<T>(_: T, at _: Int) {}
-
   /// Apply host commands in action order after their scene is accepted (LLP 1258.001 D3).
   func applyMacHostCommands(_ commands: [(UInt32, UInt32)]) {
     var reveal = MacReveal()
     var url = MacURLCommand()
-    var replacement = MacTextReplacement()
-    for (index, command) in commands.enumerated() {
-      let (kind, arg) = command
-      if replacement.consume(self, kind, arg) { continue }
-      if (66...68).contains(kind) {
-        if kind == 68 { applyEditorRange(commands, at: index) }
-      } else if !url.consume(self, kind, arg) {
+    var field = MacFieldCommand()
+    var replacement = MacTextReplacement(self, commands.compactMap { $0.0 == 61 ? $0.1 : nil })
+    for (kind, arg) in commands {
+      let selection = field.consume(self, kind, arg, replacement)
+      if replacement.consume(self, kind, arg) || selection { continue }
+      if !url.consume(self, kind, arg) {
         applyMacHostCommand(kind, arg, &reveal)
       }
     }
@@ -526,6 +524,7 @@ final class SessionView: SessionViewBase {
     case 16...52, 54...56, Float.leastNormalMagnitude.bitPattern...: reveal.apply(self, arg, kind)
     case 2: focusMacNodeById(arg, notifyEngine: true)
     case 60: selectMacFieldText(self, arg)
+    case 66: clearMacDocumentSelection(self)
     case 3:
       let prevId = activeFocusedMacNodeId()
       let owner = macInputWindow(self)

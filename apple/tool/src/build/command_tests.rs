@@ -34,19 +34,83 @@ fn check_editor(plan: &Plan, key: &str, files: &[&str]) {
             report.missing
         );
     }
-    for field_drain in [false, true] {
-        let mut sources = Vec::new();
-        emit(
-            None,
-            Commands {
-                field_drain,
-                ..super::editor_commands(plan, false)
-            },
-            &mut sources,
-            &mut String::new(),
-            &mut String::new(),
+    assert_sources(&command_sources(plan), files);
+}
+
+fn command_sources(plan: &Plan) -> Vec<PathBuf> {
+    let commands = super::select(plan, false, false, false).unwrap();
+    assert!(commands.field && commands.field_drain);
+    let mut sources = Vec::new();
+    emit(
+        None,
+        commands,
+        &mut sources,
+        &mut String::new(),
+        &mut String::new(),
+    );
+    sources
+}
+
+#[test]
+fn seeded_capture_keys_select_editor_commands_in_order() {
+    let plan = contract::compile(
+        r#"component App:
+  state text = "Draft"
+  action edit(value: string):
+    text = value
+  action find(key: string):
+    if key=="f":
+      selectText("query")
+      setRangeText("query", "New")
+      setSelectionRange("query", 1, 2)
+  view:
+    column keycapture=find:
+      input id="query" aria-label="Search" value=text input=edit
+"#,
+    )
+    .unwrap();
+    assert!(crate::selection::window_keys(&plan));
+    let plain = contract::compile("component App:\n  view:\n    text \"Ready\"\n").unwrap();
+    let expected = [
+        "apple/selection/TextReplacement.swift",
+        "apple/swift/ReplaceText.swift",
+        "apple/swift/SelectEditorText.swift",
+        "apple/swift/FieldRangeUIKit.swift",
+    ];
+    assert_eq!(
+        command_sources(&plan),
+        expected.map(|file| crate::root().join(file))
+    );
+    for plan in [&plan, &plain] {
+        let commands = super::select(plan, false, false, true).unwrap();
+        assert!(commands.field && commands.field_drain);
+        assert_eq!(commands.editor_sources, expected);
+    }
+    let plain = super::select(&plain, false, false, false).unwrap();
+    assert!(!plain.field && !plain.field_drain && plain.editor_sources.is_empty());
+}
+
+#[test]
+fn seeded_editor_commands_need_a_field_even_when_a_button_sends_them() {
+    for (command, key) in [
+        (r#"selectText("query")"#, "command.selectText"),
+        (r#"setRangeText("query", "New")"#, "command.setRangeText"),
+        (
+            r#"setSelectionRange("query", 1, 2)"#,
+            "command.setSelectionRange",
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  action find:\n    {command}\n  view:\n    button \"Find\" press=find\n"
+        ))
+        .unwrap();
+        let errors = crate::admit::admit_ios_plan(&plan, &crate::root(), false).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.key.as_deref() == Some(key) && error.message.contains("field")),
+            "{errors:?}"
         );
-        assert_sources(&sources, if field_drain { files } else { &[] });
     }
 }
 
@@ -112,16 +176,20 @@ fn selection(direction: &str) -> Plan {
 }
 
 #[test]
-fn apple_editors_admit_the_undirected_range_only() {
+fn uikit_accepts_only_the_undirected_range() {
     let simple = selection("");
     let backward = selection(", \"backward\"");
     for host in [AdmissionHost::UIKit, AdmissionHost::AppKit] {
         let report = exact_core_link::DYNAMIC
             .admit_on(host, &backward, |_, _| {})
             .unwrap();
-        assert!(report
-            .missing
-            .contains_key("command.setSelectionRange.direction"));
+        assert_eq!(
+            report
+                .missing
+                .contains_key("command.setSelectionRange.direction"),
+            host == AdmissionHost::UIKit
+        );
+        assert!(!report.missing.contains_key("command.setSelectionRange"));
     }
     check_editor(
         &simple,
