@@ -40,28 +40,37 @@ fn applier_fixtures_literal_with_web_hatch_opens_on_first_layout() -> Result<()>
     manifest["hatches"] = json!({"badge": ["web"]});
     std::fs::write(app.path().join("app.json"), manifest.to_string()).unwrap();
 
-    let product = build::build_app_from(
-        Options {
-            simulator: true,
-            development: false,
-            reference: false,
-        },
-        "literal-hatch",
-        &source,
-    )?;
     let mut device = Simulator::named("literal-hatch")?;
-    device.install(&product)?;
-    let (tree, pid) = device.launch(&product, "literal-hatch.json", &[])?;
-    device.stop(pid)?;
-    let session = &tree["sessions"][0];
-    let node = &session["nodes"][0];
-    assert_eq!(session["revision"], 1);
-    assert_eq!(node["class"], "UILabel");
-    assert_eq!(node["text"], "Hello world");
-    let scale = tree["scale"].as_f64().unwrap();
-    let mut frame = rect(&node["sceneFrame"])?;
-    frame[3] = (frame[3] * scale).ceil() / scale;
-    assert_eq!(rect(&node["frame"])?, frame);
+    let mut first = None;
+    for (name, contract) in [
+        ("literal-hatch", source),
+        ("literal-root", hello.join("app.contract")),
+    ] {
+        let product = build::build_app_from(
+            Options {
+                simulator: true,
+                development: false,
+                reference: false,
+            },
+            name,
+            &contract,
+        )?;
+        device.install(&product)?;
+        let (tree, pid) = device.launch(&product, &format!("{name}.json"), &[])?;
+        device.stop(pid)?;
+        let session = &tree["sessions"][0];
+        let node = &session["nodes"][0];
+        assert_eq!(session["revision"], 1, "{name} {session}");
+        assert_eq!(node["class"], "UILabel");
+        assert_eq!(node["text"], "Hello world");
+        let scale = tree["scale"].as_f64().unwrap();
+        let mut frame = rect(&node["sceneFrame"])?;
+        frame[3] = (frame[3] * scale).ceil() / scale;
+        assert_eq!(rect(&node["frame"])?, frame);
+        if let Some(expected) = first.replace(node.clone()) {
+            assert_eq!(node, &expected);
+        }
+    }
     device.delete()
 }
 

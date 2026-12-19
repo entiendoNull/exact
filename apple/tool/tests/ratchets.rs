@@ -155,7 +155,6 @@ fn fixed_text_release_omits_unused_engine_links() -> Result<()> {
             "coalesce_splices_batches",
             "remove_gone",
             "apply_text_transform",
-            "resolve_tokens",
         ]
         .iter()
         .any(|symbol| name.contains(symbol));

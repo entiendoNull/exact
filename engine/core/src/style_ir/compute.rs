@@ -49,9 +49,6 @@ impl StyleSite {
         environment: Option<&crate::layout_seam::insets::Insets>,
         borders: Option<BorderGrid>,
     ) -> Result<ComputedStyle, CoreFault> {
-        if cfg!(exact_text_root) && (parent.is_some() || self.0.is_some() || !inline.is_empty()) {
-            return Err(CoreFault::InvalidPlan);
-        }
         let safe_area = environment.map(|e| e.values);
         let mut style = ComputedStyle::default();
         style.font_size = body.size.units;
