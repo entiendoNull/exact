@@ -1077,8 +1077,16 @@ pub(crate) fn attach_effect_hosts(
     let reloadable = resident || dynamic_core;
     if !canvas && (reloadable || exact_core_plan::uses_text_selection(plan)) {
         if reloadable || exact_core_plan::uses_selectable_paragraph(plan) {
-            sources.push(crate::root().join("apple/selection/ParagraphLinks.swift"));
-            sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+            let selection = crate::root().join("apple/selection");
+            sources.push(selection.join("ParagraphStorage.swift"));
+            sources.push(selection.join("SelectableParagraph.swift"));
+            sources.push(selection.join(
+                if reloadable || exact_core_plan::presentation::uses_paragraph_links(plan) {
+                    "ParagraphLinks.swift"
+                } else {
+                    "NoParagraphLinks.swift"
+                },
+            ));
         }
         if reloadable || exact_core_plan::uses_selection_group(plan) {
             sources.push(crate::root().join("apple/swift/TextSelection.swift"));

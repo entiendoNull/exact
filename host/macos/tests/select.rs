@@ -468,6 +468,14 @@ fn linear_background_uses_native_paint_and_refuses_unrepresented_stops() {
 fn selectable_paragraph_only_links_the_native_reader_when_needed() {
     let config = MacosAppConfig::defaults_for("Reader");
     for (view, on) in [
+        (
+            r#"text "Read" markup="markdown" user-select="text" data-markdown-links="true""#,
+            true,
+        ),
+        (
+            r#"text "Read" markup="markdown" user-select="text" data-topic="map""#,
+            true,
+        ),
         ("text \"Read\" user-select=\"none\"", false),
         ("text \"Read\" user-select=\"text\"", true),
         ("text \"Read\" tabindex=0 user-select=\"none\"", false),
@@ -489,7 +497,11 @@ fn selectable_paragraph_only_links_the_native_reader_when_needed() {
                 "{view}"
             );
             assert_eq!(links.contains("text.enabledTextCheckingTypes = 0"), on);
-            assert_eq!(links.contains("struct ParagraphLinks"), on);
+            assert_eq!(
+                links.contains("SceneTable.paragraphlinks"),
+                view.contains("data-markdown-links"),
+                "{view}"
+            );
             assert_eq!(links.contains("content.textStorage = NSTextStorage("), on);
             if on {
                 assert!(features.native_hints);

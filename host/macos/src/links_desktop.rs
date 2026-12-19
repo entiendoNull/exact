@@ -101,20 +101,25 @@ struct MacInlineRuns: Hashable {
 }
 "#
     });
-    swift.push_str(if selected.text_selection && selected.native_hints {
-        concat!(
-            include_str!("../../../apple/selection/ParagraphLinks.swift"),
-            include_str!("../swift/SelectableParagraph.swift")
-        )
+    if selected.text_selection && selected.native_hints {
+        swift.push_str(include_str!(
+            "../../../apple/selection/ParagraphStorage.swift"
+        ));
+        swift.push_str(if selected.paragraph_links {
+            include_str!("../../../apple/selection/ParagraphLinks.swift")
+        } else {
+            include_str!("../../../apple/selection/NoParagraphLinks.swift")
+        });
+        swift.push_str(include_str!("../swift/SelectableParagraph.swift"));
     } else {
-        r#"
+        swift.push_str(r#"
 @MainActor enum MacParagraph {
   @inline(__always) static func display(_ reader:NSTextView, _ text:NSAttributedString) {}
   @inline(__always) static func reader(_ view: SceneTextView) -> NSTextView? { nil }
   @inline(__always) static func configure(_ view: SceneTextView, _ snapshot: Snapshot, _ id: UInt32, _ enabled: Bool, _ pointerNone: Bool) {}
 }
-"#
-    });
+"#);
+    }
     swift.push_str(if selected.gradient && selected.native_hints {
         include_str!("../../../apple/gradient/NativeGradient.swift")
     } else {

@@ -1277,6 +1277,10 @@ final class SessionView: UIView {
                 .display()
                 .to_string(),
             root()
+                .join("apple/selection/ParagraphStorage.swift")
+                .display()
+                .to_string(),
+            root()
                 .join("apple/selection/ParagraphLinks.swift")
                 .display()
                 .to_string(),

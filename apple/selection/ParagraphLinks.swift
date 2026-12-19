@@ -4,6 +4,11 @@ import Foundation
 @MainActor struct ParagraphLinks: Equatable {
   let wire: String
 
+  // Canonically equivalent strings can encode different URL paths.
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.wire.utf8.elementsEqual(rhs.wire.utf8)
+  }
+
   init(_ snapshot: Snapshot, _ id: UInt32, matching label: String? = nil) {
     let spec = stringBytes {
       exact_snapshot_side_text(snapshot.raw, SceneTable.paragraphlinks.rawValue, UInt64(id), $0)
@@ -32,16 +37,4 @@ import Foundation
     }
     return text
   }
-}
-
-// Keep a selection when only the decoration or destination changed.
-@MainActor func replaceParagraph(
-  _ text: NSAttributedString, in storage: NSMutableAttributedString,
-  keeping selection: @autoclosure () -> NSRange
-) -> NSRange? {
-  let sameText = storage.string.utf8.elementsEqual(text.string.utf8)
-  if sameText && storage.isEqual(to: text) { return nil }
-  let range = sameText ? selection() : NSRange()
-  storage.setAttributedString(text)
-  return range
 }

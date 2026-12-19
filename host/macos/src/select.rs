@@ -203,6 +203,7 @@ selection_flags! {
         box_shadow: true,
         gradient: true,
         text_selection: true,
+        paragraph_links: true,
         inline_paragraphs: true,
         transform: true,
         fades: true,
@@ -768,6 +769,8 @@ pub(crate) fn select_with_modules(
         box_shadow,
         gradient: exact_core_link::plan_uses_gradient(plan),
         text_selection: exact_core_plan::uses_text_selection(plan),
+        paragraph_links: markdown_reader
+            && exact_core_plan::presentation::uses_paragraph_links(plan),
         inline_paragraphs: markdown_reader || selection::inline_paragraphs(plan),
         transform,
         fades,
