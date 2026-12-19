@@ -566,12 +566,31 @@ struct RowRasterHostSimTests {
     check(automation.contains { ($0 as? UIAccessibilityElement)?.accessibilityIdentifier == "21" },
       "automation must still expose the button's text node")
 
+    // Start a literal tile offscreen, then change only its accent bit in the same
+    // main-thread turn, before the worker can install the tile.
+    let saved = view.views[2]
+    let scroll = TestScroll(frame: window.bounds)
+    scroll.contentSize = CGSize(width: 390, height: 3000)
+    scroll.tag = 2
+    view.views[2] = scroll
+    scroll.contentOffset.y = 1200
+    test_scene_set_paint(62, SceneTable.paint.rawValue, 0x0088ffff, 0)
+    var touched: Set<UInt32> = [62], gates = Set<UInt32>()
+    var geometry = [UInt32](), replaced = [UInt32](), reordered = [UInt32](), moved = [UInt32]()
+    RowRasterHost.prepareApply(view, snapshot: view.snapshot!, touched: &touched, gates: &gates,
+      geometry: &geometry, replaced: &replaced, reordered: &reordered, moved: &moved, removed: [])
+    check(touched.isEmpty && view.views[63] == nil && collectRasterHostViews(in: view).count == 3,
+      "the offscreen literal row must await its tile")
+    view.views[2] = saved
+    scroll.contentOffset.y = 0
+    test_scene_set_paint(62, SceneTable.paint.rawValue, 0x0088ffff, 1)
+
     // 4. Synchronous stale-tile native restore BEFORE revision acknowledgement when Row 10 mutates!
     setNode(
       11, gen: 1, kind: .text, frame: CGRect(x: 16, y: 20, width: 358, height: 24),
       parent: 10, role: .text, text: "Updated Row Title"
     )
-    let touchedRev2: [UInt32] = [11]
+    let touchedRev2: [UInt32] = [11, 62]
     touchedRev2.withUnsafeBufferPointer { ptr in
       test_scene_commit_revision(2, 0, ptr.baseAddress, ptr.count)
     }
@@ -580,6 +599,8 @@ struct RowRasterHostSimTests {
     // IMMEDIATELY upon view.take() returning — BEFORE frame-commit acknowledgement (ack_calls still 1)!
     // Row 10 MUST be restored natively with zero blank frame!
     check(test_scene_ack_calls() == 1, "stale native restore must happen strictly BEFORE revision 2 acknowledgement")
+    check((view.views[63] as? UILabel)?.text == "Accent Fill",
+      "switching a pending row to the accent must restore its unchanged label")
     let restoredLabel = view.views[11] as? UILabel
     check(restoredLabel != nil, "mutated tiled row MUST synchronously restore native UILabel before acknowledgement")
     check(restoredLabel?.text == "Updated Row Title", "restored UILabel must show updated text, got \(String(describing: restoredLabel?.text))")
@@ -599,10 +620,6 @@ struct RowRasterHostSimTests {
     check(replacement !== stops[0] && replacement?.accessibilityLabel == "Next Row Title",
       "a new generation must get a new accessibility element")
 
-    let saved = view.views[2]
-    let scroll = TestScroll(frame: window.bounds)
-    scroll.contentSize = CGSize(width: 390, height: 3000)
-    scroll.tag = 2
     view.views[2] = scroll
     let before = test_scroll_ends()
     func move(_ y: CGFloat) {
