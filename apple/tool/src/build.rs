@@ -684,6 +684,10 @@ fn build_at(
         let mut delivery_header = String::new();
         delivery_json =
             delivery::prepare(app_dir, &mut delivery_header, &mut sources, &own.packages)?;
+        own.delivery_check = delivery_json.is_some();
+        if let Some((_, message)) = delivery::check_ios(&plan, || Ok(own.delivery_check)) {
+            return Err(message.into());
+        }
         multiple_scenes = publication::supports_multiple_scenes(&plan);
         let appearance = canvas
             || dynamic_core
@@ -758,7 +762,7 @@ fn build_at(
         } else if request_catalogue {
             "transport"
         } else if !dedicated && session_archive.is_none() && catalogue == "rust" {
-            own.base_session(&plan, delivery_json.is_some())
+            own.base_session(&plan)
         } else {
             "session"
         };
@@ -1079,7 +1083,7 @@ fn build_at(
         );
         own.set_ibex_carrier(ibex_carrier);
         header += &delivery_header;
-        own.select_plan_updates(delivery_json.is_some() || resident.is_some());
+        own.select_plan_updates(own.delivery_check || resident.is_some());
         auth = auth::prepare(&manifest, &mut header, &mut sources)?;
         if test_identifiers {
             sources.push(root().join("apple/swift/TestIdentifiers.swift"));
@@ -1210,6 +1214,9 @@ fn build_at(
         hooks.emit(&mut registry);
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
+        if own.delivery_check {
+            delivery::link_checks(prefix, &mut header, &mut registry);
+        }
         hooks.select_foreground_blur(&plan, reloadable, &mut registry, &mut sources);
         if own.clipboard_writer {
             clipboard::link(prefix, &mut header, &mut registry, &mut sources);

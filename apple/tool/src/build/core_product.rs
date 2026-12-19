@@ -55,6 +55,7 @@ pub(super) struct Selected {
     gestures: bool,
     ibex_carrier: bool,
     worker_haptics: bool,
+    pub(super) delivery_check: bool,
     pub(super) clipboard_writer: bool,
     /// The manifest declares `background_tasks`: the app links `ExactBackgroundAdapter` and
     /// `apple/background/BackgroundHost.swift` (`LLP 1266.003`).
@@ -386,10 +387,10 @@ impl Selected {
         self.module_host || self.is_dynamic_core()
     }
 
-    pub(super) fn base_session(&mut self, plan: &exact_plan::Plan, updates: bool) -> &'static str {
+    pub(super) fn base_session(&mut self, plan: &exact_plan::Plan) -> &'static str {
         self.text_root = !self.development
             && !self.packages.selected()
-            && !updates
+            && !self.delivery_check
             && exact_core_plan::plain_text_root(plan)
             && !exact_core_plan::needs_data(plan)
             && !plan.uses_components_format()
@@ -592,6 +593,7 @@ impl Selected {
             app_modules: self.packages.calls,
             app_module_views: self.packages.local_views(),
             worker_haptics: self.worker_haptics,
+            delivery_check: self.delivery_check,
             clipboard_writer: self.clipboard_writer,
             wakelock: self.wakelock,
             orientationlock: self.orientationlock,
@@ -792,6 +794,7 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     if let Some(links) = links {
         flags.extend(["--cfg", SELECTS]);
         for (enabled, flag) in [
+            (plan.delivery_check, "exact_delivery_check"),
             (plan.button_metrics, "exact_button_metrics"),
             (plan.select_control, "exact_select_control"),
             (plan.key_routes, "exact_key_routes"),
@@ -960,6 +963,7 @@ pub struct CoreArchivePlan {
     pub app_modules: bool,
     pub app_module_views: bool,
     pub worker_haptics: bool,
+    pub delivery_check: bool,
     pub clipboard_writer: bool,
     pub wakelock: bool,
     pub orientationlock: bool,
