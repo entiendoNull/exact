@@ -423,9 +423,13 @@ extension SessionView {
       updates = snapshot.all
     } else {
       var set = Set(revision.nodes.map(\.node))
-      for id in revision.macTransformNodes where !set.contains(id) && snapshot.firstChild(id) == nil
-      {
-        placementOnly.insert(id)
+      for (id, background) in revision.macTransformUpdates {
+        // A transition can stop without changing the paint or frame.
+        if background {
+          placementOnly.remove(id)
+        } else if !set.contains(id) && snapshot.firstChild(id) == nil {
+          placementOnly.insert(id)
+        }
       }
       if resnapRoots.isEmpty { motion.apply(self, snapshot, &set) }
       set.formUnion(changedRoots)
