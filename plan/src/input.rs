@@ -12,10 +12,16 @@ impl Plan {
     /// type generator, checks one a caller built.
     pub fn redecode(&self) -> Result<Plan, PlanError> {
         let bytes = self.encode();
-        match self.surface.as_str() {
+        #[allow(unused_mut)]
+        let mut plan = match self.surface.as_str() {
             "terminal" => Plan::decode_terminal(&bytes),
             _ => Plan::decode(&bytes),
+        }?;
+        #[cfg(not(exact_core_product))]
+        {
+            plan.page_platform = self.page_platform;
         }
+        Ok(plan)
     }
 }
 

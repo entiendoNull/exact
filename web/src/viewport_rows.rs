@@ -180,12 +180,13 @@ fn page_platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String>
     }
     let mut read = vec![];
     let mut defaults = vec![];
+    let web = format!("'{}'", exact_plan::page::Platform::Web.name());
     let mut valid = format!("Array.isArray(v)&&v.length==={}", shape.fields.len);
     for (i, id) in shape.fields.iter().enumerate() {
         let field = plan.field(id);
         let name = plan.str(field.name);
         let (sample, default) = match (name, plan.type_(field.ty).kind) {
-            ("platform", TypeKind::String) => ("'web'", "'web'"),
+            ("platform", TypeKind::String) => (web.as_str(), web.as_str()),
             ("visibilityState", TypeKind::String) => ("document.visibilityState", "'visible'"),
             ("navigationType", TypeKind::String) => (
                 "performance.getEntriesByType?.('navigation')[0]?.type??'navigate'",
@@ -199,7 +200,7 @@ fn page_platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String>
         read.push(sample);
         defaults.push(default);
         if name == "platform" {
-            valid.push_str(&format!("&&v[{i}]==='web'"));
+            valid.push_str(&format!("&&v[{i}]==={default}"));
         } else {
             valid.push_str(&format!("&&typeof v[{i}]===typeof {default}"));
         }

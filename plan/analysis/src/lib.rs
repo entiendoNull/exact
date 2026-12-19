@@ -112,6 +112,22 @@ pub fn resource_placeholder(
             exact_plan::Value::from_bytes(plan.bytes(row.placeholder_value)).ok()
         }
         None if placeholder_row => None,
+        // The publication target is known before activation. Other page
+        // facts keep their type zeros until the host supplies them.
+        None if plan.str(row.source) == page::SOURCE
+            && row.gate.is_empty()
+            && plan.type_(row.ty).kind == exact_plan::TypeKind::Record =>
+        {
+            use exact_plan::Value;
+            let fields = plan.type_(row.ty).fields.iter().map(|id| {
+                let field = plan.field(id);
+                match plan.str(field.name) {
+                    "platform" => Some(Value::str(plan.page_platform(page::Platform::Web))),
+                    _ => type_zero(plan, field.ty),
+                }
+            });
+            fields.collect::<Option<Vec<_>>>().map(Value::record)
+        }
         None => type_zero(plan, row.ty),
     }
 }

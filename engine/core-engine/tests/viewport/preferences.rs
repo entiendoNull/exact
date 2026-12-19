@@ -223,3 +223,51 @@ component App:
         assert_eq!(engine.resize_with_sample(sample), Verdict::Idle);
     }
 }
+
+#[test]
+fn page_platform_uses_the_publication_target_on_the_first_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.contract");
+    std::fs::write(
+        &path,
+        r#"
+type Page = { platform: string }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    text page.platform testId="platform"
+"#,
+    )
+    .unwrap();
+    use exact_core_plan::StyleColumn;
+    let check = |plan: Plan, column, target: &str| {
+        let mut inputs = host(sample_at(390., 844.).viewport());
+        inputs.column = column;
+        let mut engine = CoreEngine::new(plan, 1, inputs).unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        sync_snapshot(&mut engine, &mut scene);
+        assert_eq!(node_text(&mut engine, &scene, "platform"), target);
+    };
+    let plan = contract::compile_path(&path).unwrap();
+    let portable = plan.encode();
+    let mut session = contract::CompileSession::new();
+    for target in ["ios", "android", "web", "macos", "linux", "windows"] {
+        let contract::PortCompiled::Ordinary(plan, _) = session
+            .compile_path_ported_for_target(&path, target)
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(plan.encode(), portable);
+        #[cfg(feature = "ssr")]
+        {
+            let snapshot = exact_core_engine::project_static_snapshot(&plan, &[]).unwrap();
+            let value = exact_plan::Value::record(vec![exact_plan::Value::str(target)]);
+            assert_eq!(snapshot.resource("page"), Some(&value));
+        }
+        check(plan.redecode().unwrap(), StyleColumn::Web, target);
+    }
+    check(plan.clone(), StyleColumn::Ios, "ios");
+    check(plan, StyleColumn::Material, "android");
+}

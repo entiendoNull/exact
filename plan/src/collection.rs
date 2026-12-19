@@ -601,6 +601,12 @@ impl CollectionPlan {
         &self.plan
     }
 
+    /// Select a preview target without modifying the published envelope.
+    #[cfg(not(exact_core_product))]
+    pub fn set_page_platform(&mut self, platform: crate::page::Platform) {
+        self.plan.page_platform = Some(platform);
+    }
+
     /// Borrow the validated declaration.
     pub fn declaration(&self) -> &Declaration {
         &self.declaration

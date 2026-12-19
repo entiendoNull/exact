@@ -26,6 +26,7 @@ pub(crate) fn load_admitted(
 ) -> Result<Loaded, Vec<PreflightDiagnostic>> {
     #[cfg(test)]
     super::LOADS.with(|loads| loads.set(loads.get() + 1));
+    cx.page_platform = target.and_then(exact_plan::page::Platform::named);
     let EntrySource { key, text } = source;
     let mut loader = Loader::new(cx, source_root, path, path.to_path_buf(), text, key);
     loader.manifest_root = app;

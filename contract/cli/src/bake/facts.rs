@@ -7,7 +7,11 @@ use exact_plan_analysis::{
 };
 use std::collections::BTreeMap;
 
-pub(crate) fn page_answer(plan: &Plan, shape: exact_plan::TypesId) -> Result<Value, String> {
+pub(crate) fn page_answer(
+    plan: &Plan,
+    shape: exact_plan::TypesId,
+    target: Option<page::Platform>,
+) -> Result<Value, String> {
     let ty = plan.type_(shape);
     if ty.kind != TypeKind::Record {
         return Err("exactPage() answers a record".into());
@@ -19,6 +23,18 @@ pub(crate) fn page_answer(plan: &Plan, shape: exact_plan::TypesId) -> Result<Val
         let name = plan.str(field.name);
         let value = match name {
             "name" => Value::str(""),
+            "platform" => {
+                // A language check precedes target admission. Its enum must
+                // allow a known platform. A bake always supplies the target.
+                let possible = || {
+                    plan.type_(field.ty)
+                        .fields
+                        .iter()
+                        .find_map(|id| page::Platform::named(plan.str(plan.field(id).name)))
+                };
+                let platform = target.or_else(possible).unwrap_or(page::Platform::Web);
+                Value::str(platform.name())
+            }
             _ => page.field(name).ok_or_else(|| {
                 format!(
                     "exactPage() has no field `{name}`. Choose from {}.",
@@ -139,7 +155,10 @@ pub(super) fn host_fact_answer(
         }
         s if s == page::SOURCE => {
             require_record()?;
-            page_answer(plan, row.ty).map(Some).map_err(unavailable)
+            let target = plan.page_platform.unwrap_or(page::Platform::Web);
+            page_answer(plan, row.ty, Some(target))
+                .map(Some)
+                .map_err(unavailable)
         }
         "exactActivities" => {
             require_record()?;

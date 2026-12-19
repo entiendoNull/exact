@@ -995,7 +995,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
     let _ = writeln!(w, "        let r = s.finish()?; if !r.is_empty() {{ return Err(PlanError::TrailingBytes(r.remaining())); }}");
     let _ = write!(
         w,
-        "        let plan = Plan {{ kernel_schema_digest, compiler_identity, strings, code, data"
+        "        let plan = Plan {{ kernel_schema_digest, compiler_identity, strings, code, data, #[cfg(not(exact_core_product))] page_platform: None"
     );
     for f in &schema.header {
         if f.codec == "string" {

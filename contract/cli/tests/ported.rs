@@ -381,3 +381,30 @@ fn collection_order_refusals_name_the_fix_at_the_order_line() {
         assert!(error.message.contains(remedy), "{error}");
     }
 }
+
+#[test]
+fn page_platform_enum_is_checked_against_the_selected_target() {
+    let path = root().join("apps/hello/app.contract");
+    let source = r#"enum Platform = *"android" | "ios"
+type Page = { platform: Platform }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    text page.platform
+"#;
+    let mut session = contract::CompileSession::new();
+    let mut report = session.check_path_source(&path, source);
+    assert!(report.ok, "{:?}", report.diagnostics);
+    session.set_contract_overlay(&path, source);
+    for target in ["ios", "android"] {
+        let PortCompiled::Ordinary(plan, _) = session
+            .check_target(&path, Some(target), &mut report.files)
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(plan.page_platform(exact_plan::page::Platform::Web), target);
+    }
+    let refused = session.check_target(&path, Some("web"), &mut report.files);
+    assert_eq!(refused.err().unwrap()[0].id, "bake-page-field");
+}

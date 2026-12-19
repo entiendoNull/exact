@@ -71,8 +71,29 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
         let input = p.into_input();
         let admission = links.inspect_input::<DATA, SELECT>(input.view())?;
         crate::require_supported::<SELECT>(&admission)?;
+        #[allow(unused_mut)]
+        let mut plan = crate::IntoPlan::into_plan(input);
+        #[cfg(not(exact_core_product))]
+        if plan.page_platform.is_none() && admission.used.contains_key("resource.exactPage") {
+            use crate::{AdmissionHost::*, StyleColumn as Column};
+            use exact_plan::page::Platform;
+            // Portable tests can select native metrics without a presenter.
+            // Web metrics are shared by several hosts.
+            let platform = match (links.admission_host(), links.style_column) {
+                (UIKit, _) | (Portable, Some(Column::Ios)) => Platform::Ios,
+                (AppKit, _) | (Portable, Some(Column::Mac)) => Platform::Macos,
+                (AndroidCanvas | AndroidHybrid, _) | (Portable, Some(Column::Material)) => {
+                    Platform::Android
+                }
+                (Gtk, _) => Platform::Linux,
+                (Portable, _) => Platform::HOST,
+            };
+            if platform != Platform::HOST && plan.reads_page_platform() {
+                crate::PlanRef::make_mut(&mut plan).page_platform = Some(platform);
+            }
+        }
         Ok(Self {
-            plan: crate::IntoPlan::into_plan(input),
+            plan,
             links,
             used: admission.used,
             #[cfg(not(exact_core_product))]

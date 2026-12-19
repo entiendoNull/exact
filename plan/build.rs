@@ -844,6 +844,12 @@ fn main() {
         "    /// The compiler identity (crate version plus configuration digest)."
     );
     let _ = writeln!(w, "    pub compiler_identity: u64,");
+    let _ = writeln!(
+        w,
+        "    /// Target of an in-memory preview. Delivered bytes are portable across hosts."
+    );
+    let _ = writeln!(w, "    #[cfg(not(exact_core_product))]");
+    let _ = writeln!(w, "    pub page_platform: Option<crate::page::Platform>,");
     for f in &schema.header {
         let _ = writeln!(
             w,

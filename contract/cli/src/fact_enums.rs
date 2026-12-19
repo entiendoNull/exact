@@ -27,7 +27,6 @@ fn answers(source: &str, field: &str) -> &'static [&'static str] {
         (page::SOURCE, "navigationType") => &page::NAVIGATION_TYPES,
         (page::SOURCE, "visibilityState") => &["visible", "hidden"],
         // These providers currently expose only their bake answers here.
-        (page::SOURCE, "platform") => &["web"],
         (midi::SOURCE, "state") => &["denied", "granted"],
         (transport::SOURCE, "state") => &["stopped"],
         (transport::SOURCE, "reason" | "clock") => &[""],
@@ -47,7 +46,12 @@ pub(super) fn check(
     if ty.kind != TypeKind::String || ty.fields.len == 0 {
         return Ok(());
     }
-    for &answer in answers(source, field) {
+    let platform = [plan.page_platform(page::Platform::Web)];
+    let values = match (source, field) {
+        (page::SOURCE, "platform") => platform.as_slice(),
+        _ => answers(source, field),
+    };
+    for &answer in values {
         if !ty
             .fields
             .iter()

@@ -1072,3 +1072,56 @@ component App:
     let (_dir, bad) = fixture(&source.replace("top: number", "top: string"));
     assert_ne!(build(&bad).verdict, Verdict::Pass);
 }
+
+#[test]
+fn prerender_knows_the_platform_and_keeps_other_page_placeholders() {
+    let source = r#"type Page = { onLine: bool, platform: string, hasFocus: bool, visibilityState: string }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    column:
+      if page.platform == "web":
+        text `Web arm ${page.onLine}/${page.hasFocus}/${page.visibilityState}`
+      else:
+        text "Other arm"
+"#;
+    let enumeration = format!(
+        "enum Platform = *\"ios\" | \"web\"\n{}",
+        source.replace("platform: string", "platform: Platform")
+    );
+    for program in [source, &enumeration] {
+        let (_temp, mut request) = fixture(program);
+        for development in [false, true] {
+            request.development = development;
+            let site = prepare(&request).unwrap();
+            let html = std::str::from_utf8(&site.files["index.html"]).unwrap();
+            let markup = html.split_once("<script").unwrap().0;
+            assert!(markup.contains(">Web arm false/false/<"), "{markup}");
+        }
+    }
+}
+
+#[test]
+fn setting_the_page_target_preserves_every_file_for_an_online_reader() {
+    let (_temp, mut request) = fixture(
+        r#"type Page = { onLine: bool }
+component App:
+  resource page = exactPage() as shape Page
+  view:
+    text (page.onLine ? "Online" : "Offline")
+"#,
+    );
+    request.development = false;
+    let entry = request.app.canonicalize().unwrap().join("app.contract");
+    let mut compiled = contract::compile_path_mapped(&entry).unwrap();
+    let publish = |input: &Compiled| {
+        prepare_checked(&request, &mut census::Census::default(), Some(input))
+            .unwrap()
+            .files
+    };
+    let before = publish(&compiled);
+    let html = std::str::from_utf8(&before["index.html"]).unwrap();
+    assert!(html.contains(">Offline<"));
+    compiled.0.page_platform = Some(exact_plan::page::Platform::Web);
+    assert!(before == publish(&compiled));
+}

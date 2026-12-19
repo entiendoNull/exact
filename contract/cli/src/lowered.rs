@@ -575,7 +575,7 @@ fn compile_loaded_lowered_with_holes(
     if !surface.is_empty() {
         return Err(cap_diagnostics(surface));
     }
-    let lowered = match lowered {
+    let mut lowered = match lowered {
         LoweredPlan::Ordinary(mut plan) => {
             finish(&mut plan)?;
             if let (Some(warnings), Some(grants)) = (warned, &sources.fetch_grants) {
@@ -595,6 +595,15 @@ fn compile_loaded_lowered_with_holes(
         }
         account => account,
     };
+    if let Some(platform) = cx.page_platform {
+        match &mut lowered {
+            LoweredPlan::Ordinary(p) if p.reads_page_platform() => p.page_platform = Some(platform),
+            LoweredPlan::Collection(p, _) if p.plan().reads_page_platform() => {
+                p.set_page_platform(platform)
+            }
+            _ => {}
+        }
+    }
     Ok((
         lowered,
         sites
@@ -879,7 +888,7 @@ fn compile_file_lowered_with_holes<'a>(
                     if plan.str(row.source) != exact_plan_analysis::page::SOURCE {
                         continue;
                     }
-                    if let Err(message) = bake::page_answer(plan, row.ty) {
+                    if let Err(message) = bake::page_answer(plan, row.ty, cx.page_platform) {
                         let root = &checked.expanded.root;
                         let decl = root.resources.iter().find(|r| r.name == plan.str(row.name));
                         return Err(vec![contract_lower::LowerError {

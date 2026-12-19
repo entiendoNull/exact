@@ -15,6 +15,71 @@
 
 use crate::Value;
 
+macro_rules! platforms {
+    ($($variant:ident => $os:literal),+) => {
+        /// A page target known before the host reports its live facts.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Platform {
+            /// Browser document.
+            Web,
+            $(#[doc = $os] $variant),+
+        }
+
+        impl Platform {
+            /// A delivered plan runs on the receiving host.
+            pub const HOST: Self = $(if cfg!(target_os = $os) { Self::$variant } else)+ { Self::Web };
+
+            /// The value of `exactPage().platform`.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    Self::Web => "web",
+                    $(Self::$variant => $os),+
+                }
+            }
+
+            /// Look up a publication target.
+            pub fn named(name: &str) -> Option<Self> {
+                [Self::Web, $(Self::$variant),+].into_iter().find(|target| target.name() == name)
+            }
+        }
+    };
+}
+
+platforms!(
+    Ios => "ios",
+    Android => "android",
+    Macos => "macos",
+    Linux => "linux",
+    Windows => "windows",
+    Tvos => "tvos",
+    Watchos => "watchos",
+    Visionos => "visionos"
+);
+
+impl crate::Plan {
+    /// A target selected by the compiler takes precedence over the host
+    /// running a preview. Delivered plans use the receiving host.
+    pub fn page_platform(&self, fallback: Platform) -> &'static str {
+        #[cfg(not(exact_core_product))]
+        if let Some(platform) = self.page_platform {
+            return platform.name();
+        }
+        fallback.name()
+    }
+
+    /// Only a page declaring this field needs a target in a hostless run.
+    pub fn reads_page_platform(&self) -> bool {
+        self.resources.iter().any(|row| {
+            self.str(row.source) == SOURCE
+                && self
+                    .type_(row.ty)
+                    .fields
+                    .iter()
+                    .any(|id| self.str(self.field(id).name) == "platform")
+        })
+    }
+}
+
 /// Reserved resource source, answered before the app data seam.
 pub const SOURCE: &str = "exactPage";
 /// Fields an app may declare, filled by name.
@@ -204,7 +269,7 @@ impl Page {
     pub fn field(self, name: &str) -> Option<Value> {
         match name {
             // Browser and static page answers are independent of the build machine.
-            "platform" => Some(Value::str("web")),
+            "platform" => Some(Value::str(Platform::Web.name())),
             "visibilityState" => Some(Value::str(self.visibility_state())),
             "frozen" => Some(Value::Bool(self.frozen)),
             "onLine" => Some(Value::Bool(self.on_line)),
