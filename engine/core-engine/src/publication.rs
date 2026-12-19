@@ -809,8 +809,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                 ));
             }
         }
-        let frame = core.host_frame(row);
-        let [x, y, width, height] = frame;
+        let [x, y, width, height] = core.host_frame(row);
         let generation = if const { SELECT & exact_core_plan::WINDOWS != 0 } {
             core.list_generation(row.id).unwrap_or(host.generation)
         } else {

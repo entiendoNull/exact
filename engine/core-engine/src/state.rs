@@ -564,9 +564,7 @@ impl<const SELECT: u32> PublicationState<SELECT> {
         #[cfg(test)]
         let allowed = allowed && seed != Seed::FullProjection;
         #[cfg(exact_native)]
-        if self.sites.snap || self.sites.reorder {
-            return false;
-        }
+        let allowed = allowed && !self.sites.snap && !self.sites.reorder;
         // A one-node projection already visits only the affected leaf.
         !cfg!(exact_text_root) && allowed && !self.status.recovering()
     }

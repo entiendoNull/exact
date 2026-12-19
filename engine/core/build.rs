@@ -68,34 +68,20 @@ fn main() {
     let range_h =
         metrics::length_in(exact_schema::metric::RANGE_HEIGHT, Web, 16., 16.).unwrap_or(16.);
     let to_u = |v: f32| (v * 64. + 0.5) as i32;
+    let controls = [
+        [mark, mark],      // Checkbox and radio
+        [sw_w, sw_h],      // Switch
+        [46., 36.],        // Select
+        [129., range_h],   // Range
+        [347., 25.],       // File
+        [164., 36.],       // Date
+        [131.796_88, 36.], // Time
+        [247., 36.],       // DateTimeLocal
+    ]
+    .map(|size| size.map(to_u));
     writeln!(
         out,
-        "pub(crate) const CONTROL_SIZES: [[i32; 2]; 8] = [\n\
-         [{}, {}], // Checkbox/Radio\n\
-         [{}, {}], // Switch\n\
-         [{}, {}], // Select\n\
-         [{}, {}], // Range\n\
-         [{}, {}], // File\n\
-         [{}, {}], // Date\n\
-         [{}, {}], // Time\n\
-         [{}, {}], // DateTimeLocal\n\
-         ];",
-        to_u(mark),
-        to_u(mark),
-        to_u(sw_w),
-        to_u(sw_h),
-        to_u(46.0),
-        to_u(36.0),
-        to_u(129.0),
-        to_u(range_h),
-        to_u(347.0),
-        to_u(25.0),
-        to_u(164.0),
-        to_u(36.0),
-        to_u(131.796_88),
-        to_u(36.0),
-        to_u(247.0),
-        to_u(36.0),
+        "pub(crate) const CONTROL_SIZES: [[i32; 2]; 8] = {controls:?};"
     )
     .unwrap();
     // The light and dark colour of each inset side, top first, as the kernel paints it:
