@@ -83,7 +83,14 @@ fn only_a_fixed_literal_uses_the_text_session() {
         let mut selected = Selected::for_build(&BuildAction::Link, development);
         selected.delivery_check = updates;
         let piece = selected.base_session(plan);
-        let (_, registry) = register_plan(&mut selected, plan);
+        let (_, registry) = register(
+            &mut selected,
+            plan,
+            false,
+            false,
+            false,
+            ("header", "registry"),
+        );
         let archive = selected
             .archive(
                 Path::new("/out"),

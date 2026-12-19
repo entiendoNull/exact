@@ -18,10 +18,6 @@ pub use exact_schema::{
     NodeType, Overflow, PropId, ScrollEdgeEffect, StyleId, WhiteSpace, MATERIALS,
 };
 
-/// Fallback in points for linking a grouped row before UIKit supplies
-/// its inset (LLP 1263.004 D5).
-pub const UIKIT_GROUPED_ROW_INSET: i32 = 20;
-
 pub fn list_row_inset(column: Column) -> Option<f32> {
     exact_schema::metrics::length_in(exact_schema::metric::LIST_ROW_INSET, column, 0., 0.)
 }
