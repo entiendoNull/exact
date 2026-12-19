@@ -182,6 +182,7 @@ fn the_queue_question_immediately_follows_the_take_entry() {
     let guard = concat!(
         "guard acknowledgement == nil, let session = session else {\n",
         "      drainHapticCommands(self)\n",
+        "      drainDeliveryChecks(self)\n",
         "      drainClipboardWrites(self)\n",
         "      rearmWakeIfClock()\n",
         "      return\n",
