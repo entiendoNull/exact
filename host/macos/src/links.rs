@@ -46,7 +46,7 @@ func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespa
 func workerSingleLabel(
   _: WorkerCoreTextMeasurer, _ text: String, _ label: CFAttributedString, _ font: CTFont, _ spacing: Float,
   _ width: CGFloat, _ clamp: Int, _ lineHeight: CGFloat?
-) -> ExactSceneMetrics? {
+) -> (metrics: ExactSceneMetrics, singleLineAdvance: CGFloat?)? {
   measureMacLabel(text, label as NSAttributedString, font: font, spacing: spacing, width: width, clamp: clamp, lineHeight: lineHeight)
 }
 func workerTextFrame(
@@ -158,9 +158,6 @@ extension SessionView {
     }
     if selected.page_zoom && !selected.origin {
         swift.push_str(include_str!("../swift/PageZoom.swift"));
-        if selected.navigation_scroll {
-            swift.push_str(include_str!("../swift/ZoomScroll.swift"));
-        }
         swift.push_str(if selected.dialogs && selected.native_hints {
             include_str!("../swift/PagePopovers.swift")
         } else {

@@ -273,31 +273,29 @@ fn core_image_shims_wire_real_image_sizes_entry_for_plain_and_captured_sessions(
 
 #[test]
 fn dynamic_recipe_is_isolated_from_per_app_core_products() {
-    let hello = recipe(
-        "out",
-        "aarch64-apple-ios",
-        false,
-        "rust",
-        "session",
-        false,
-        false,
-        Some("links.rs"),
-    );
-    let notes = recipe(
-        "out",
-        "aarch64-apple-ios",
-        false,
-        "rust",
-        "shown",
-        false,
-        false,
-        Some("links.rs"),
-    );
-    assert!(!hello.iter().any(|a| a.contains(DYNAMIC)), "{hello:?}");
-    assert!(!notes.iter().any(|a| a.contains(DYNAMIC)), "{notes:?}");
+    for development in [false, true] {
+        for piece in ["session", "shown"] {
+            let args = recipe(
+                "out",
+                "aarch64-apple-ios",
+                development,
+                "rust",
+                piece,
+                false,
+                false,
+                Some("links.rs"),
+            );
+            assert!(!args.iter().any(|a| a.contains(DYNAMIC)), "{args:?}");
+            assert_eq!(
+                args.iter().any(|a| a.contains("exact_ios_development")),
+                development
+            );
+        }
+    }
     let dev = dynamic_recipe("out", "aarch64-apple-ios", "rust-typography", "inputs", &[]);
     assert!(dev.iter().any(|a| a.contains(SELECTS)), "{dev:?}");
     assert!(dev.iter().any(|a| a.contains(DYNAMIC)), "{dev:?}");
+    assert!(dev.iter().any(|a| a.contains("exact_ios_development")));
     assert!(
         dev.iter().any(|a| a.contains("exact_typography")),
         "{dev:?}"
@@ -476,8 +474,8 @@ fn neither_publisher_of_prebuilt_archives_builds_the_core_product() {
     ];
     for kind in resident {
         let recipe = prebuilt::Recipe::new(kind);
-        for measure in [false, true] {
-            let flags = [recipe.rust_flags(measure), recipe.archive().to_owned()];
+        for development in [false, true] {
+            let flags = [recipe.rust_flags(development), recipe.archive().to_owned()];
             assert!(!names(&flags), "{flags:?}");
         }
     }
@@ -920,7 +918,7 @@ fn a_window_listener_selects_a_shown_key_session_without_fields() {
         assert_eq!(hints, expect);
         assert_eq!(shown.is_some_and(|inputs| inputs.shown), expect);
         assert_eq!(
-            crate::build::session_archive::SessionArchive::for_plan(&app, false)
+            crate::build::session_archive::SessionArchive::for_plan(&app, false, None)
                 .is_some_and(|archive| archive.key_routes),
             expect
         );
@@ -941,7 +939,8 @@ fn a_separator_that_stops_a_key_selects_the_route_at_runtime() {
     )
     .unwrap();
     assert!(crate::selection::separator_keys(&plan));
-    let archive = crate::build::session_archive::SessionArchive::for_plan(&plan, false).unwrap();
+    let archive =
+        crate::build::session_archive::SessionArchive::for_plan(&plan, false, None).unwrap();
     assert!(archive.key_routes);
 }
 
@@ -988,7 +987,7 @@ fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
             false,
             false,
             &mut sources,
-            &mut own,
+            &own,
         )
         .unwrap();
         for (file, linked) in [
@@ -1047,7 +1046,7 @@ component App:
         (&wall, true),
         (&place, true),
     ] {
-        let ordinary = SessionArchive::for_plan(app, false);
+        let ordinary = SessionArchive::for_plan(app, false, None);
         assert_eq!(ordinary.is_some(), selected);
         assert_eq!(ordinary.is_some_and(|archive| archive.wall_clock), selected);
         let own = registered_product(app, Own::Core, false, false);
@@ -1091,24 +1090,25 @@ fn ios_products_link_only_the_control_measurements_they_use() {
         "component App:\n  view:\n    input type=\"checkbox\" switch aria-label=\"On\"\n",
     )
     .unwrap();
-    for (app, options, switches) in [
-        (&hello, false, false),
-        (&select, true, false),
-        (&toggle, false, true),
+    let list = contract::compile(
+        "component App:\n  view:\n    list listStyle=\"inset-grouped\":\n      section:\n        row:\n          text \"Map\"\n",
+    ).unwrap();
+    for (app, options, switches, rows) in [
+        (&hello, false, false, false),
+        (&select, true, false, false),
+        (&toggle, false, true, false),
+        (&list, false, false, true),
     ] {
         let args = native_archive_args(app, true);
-        assert_eq!(
-            args.iter().any(|a| a.contains("exact_select_control")),
-            options
-        );
-        assert_eq!(
-            args.iter().any(|a| a.contains("exact_switch_control")),
-            switches
-        );
+        let has = |flag: &str| args.iter().any(|arg| arg.contains(flag));
+        assert_eq!(has("exact_select_control"), options);
+        assert_eq!(has("exact_switch_control"), switches);
+        assert_eq!(has("exact_grouped_rows"), rows);
     }
     let dev = dynamic_recipe("out", "aarch64-apple-ios", "rust-native", "inputs", &[]);
     assert!(dev.iter().any(|a| a.contains("exact_select_control")));
     assert!(dev.iter().any(|a| a.contains("exact_switch_control")));
+    assert!(dev.iter().any(|a| a.contains("exact_grouped_rows")));
 }
 
 fn button_plan(attributes: &str) -> exact_plan::Plan {
@@ -1371,7 +1371,7 @@ fn button_metrics_leave_hello_links_sources_and_archive_recipe_unchanged() {
             false,
             false,
             &mut sources,
-            &mut own,
+            &own,
         )
         .unwrap();
         let (mut header, mut registry) = register(&mut own, app, false, enabled, false, ("", ""));
