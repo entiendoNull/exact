@@ -749,6 +749,12 @@ struct TextAreaProbeMain {
       return formats.first { $0.title == "Bold" }!
     }
     let formats = (actions.last as? UIMenu)?.children ?? []
+    for range in [
+      NSRange(location: NSNotFound, length: 1), NSRange(location: 3, length: -1),
+      NSRange(location: Int(UInt32.max) - 1, length: 2),
+    ] {
+      check(runMarkdown("text", range, "selection") == nil, "invalid Markdown range")
+    }
     check(!formats.contains { $0.title == "Inline Code" }, "unavailable command was offered")
     let command = bold(actions)
     check(command.state == .off, "unformatted text marked bold")
