@@ -521,6 +521,18 @@ pub(super) fn compile_and_link(
             separate.then_some(&mut link),
         )?;
     }
+    if ctx.own.background_tasks {
+        sources.push(root().join("apple/background/BackgroundHost.swift"));
+        super::swift_hooks::background::attach(
+            ctx.out,
+            ctx.sdk,
+            ctx.triple,
+            ctx.swift_cache_root,
+            ctx.own.clipboard_writer,
+            &mut args,
+            separate.then_some(&mut link),
+        )?;
+    }
     let package_build = native_views::local::Build {
         out: ctx.out,
         cache: ctx.swift_cache_root,
@@ -528,7 +540,7 @@ pub(super) fn compile_and_link(
         sdk: ctx.sdk,
         sdk_name: ctx.sdk_name,
         triple: ctx.triple,
-        clipboard: ctx.own.clipboard_writer,
+        has_exact_modules: ctx.own.clipboard_writer || ctx.own.background_tasks,
     };
     if separate {
         link.extend(
@@ -1037,7 +1049,7 @@ fn link_and_finalize(
         ctx.multiple_scenes,
         hosts.app_fonts.clone(),
         ctx.manifest,
-    );
+    )?;
     names.apply(&mut opts);
     opts.minimum_os = ctx.minimum_os.to_owned();
     opts.usage_descriptions
