@@ -1200,6 +1200,7 @@ pub(super) fn field(
             returnkey: field_returnkey(returnkey)?,
             content: field_content(content)?,
             correction_off: special.into(),
+            search: u32::from(ty == "search"),
             secure: u32::from(ty == "password"),
             selection_change: u32::from(is_textarea && site.selection_change),
             content_sizing: u32::from(is_textarea && site.content_sizing),
