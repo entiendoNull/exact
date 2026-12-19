@@ -6,15 +6,8 @@ use crate::vocab::{NodeType, PropId};
 use exact_core::layout_seam::LayoutKind;
 use exact_plan::{BindingKind, EventKind, NodesId, Opcode, Plan, StrId};
 
-pub(super) fn literal_clip_rule(
-    p: &Plan,
-    n: &exact_plan::NodesRow,
-    b: &exact_plan::BindingsRow,
-) -> bool {
-    NodeType::from_wire(n.node_type)
-        .is_some_and(|ty| matches!(ty, NodeType::Svg | NodeType::SvgGroup) || ty.is_svg_shape())
-        && crate::literal_value(p, b)
-            .is_some_and(|v| matches!(v.as_str(), Some("nonzero" | "evenodd")))
+pub(super) fn svg_part(n: &exact_plan::NodesRow) -> bool {
+    NodeType::from_wire(n.node_type).is_some_and(|ty| ty == NodeType::SvgGroup || ty.is_svg_shape())
 }
 
 /// Whole minutes since midnight for a canonical HH:mm control value.
@@ -193,7 +186,11 @@ pub(super) fn native_paragraph(
 }
 
 /// A foreground text filter draws the label's own ink, including its font and colour.
-pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
+pub(super) fn foreground_text(
+    plan: &Plan,
+    id: NodesId,
+    opt_out: &impl Fn(exact_plan::BindingsId, &exact_plan::BindingsRow) -> Option<bool>,
+) -> bool {
     use crate::vocab::StyleId as S;
     let node = plan.node(id);
     if node.node_type != NodeType::Text as u8 || !node.handlers.is_empty() {
@@ -202,10 +199,13 @@ pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
     if node
         .bindings
         .iter()
-        .map(|b| plan.binding(b))
-        .any(|b| match b.kind {
+        .map(|id| (id, plan.binding(id)))
+        .any(|(id, b)| match b.kind {
             BindingKind::Prop => b.id == PropId::Href as u16,
-            BindingKind::Style if crate::plain_text_style(plan, &node, &b) == Some(true) => false,
+            // A missing opt-out row already has its own admission key.
+            BindingKind::Style if b.written && crate::style_selection::opt_out_row(b.id) => {
+                opt_out(id, &b) == Some(false)
+            }
             BindingKind::Style if b.written => !matches!(
                 S::from_bit(b.id.into()),
                 Some(
@@ -266,6 +266,8 @@ pub struct Site {
     pub press: bool,
     #[cfg(exact_native)]
     pub content_sizing: bool,
+    #[cfg(exact_native)]
+    pub selection_change: bool,
 }
 impl Site {
     /// The complete handler must be just `nav = back(nav)`. Arguments, forwarded
@@ -306,6 +308,17 @@ impl Site {
             })
     }
 
+    /// The build selects the editor from the same declaration that supplies its field hints.
+    pub fn growing_textarea(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+        node.node_type == NodeType::TextInput as u8
+            && node.bindings.iter().map(|id| p.binding(id)).any(|b| {
+                b.kind == BindingKind::Style
+                    && b.id == crate::vocab::StyleId::FieldSizing as u16
+                    && crate::direct(&p.code_at(b.expr), Opcode::Str)
+                        .is_some_and(|s| p.str(StrId(s)) == "content")
+            })
+    }
+
     /// The site with the product's style and clip links; admission through the same
     /// links has refused a plan that needs one the product lacks.
     pub fn with_styles(
@@ -320,13 +333,10 @@ impl Site {
             node_type: node.node_type,
             clips: axes(clips, p, &node) == [true, true],
             #[cfg(exact_native)]
-            content_sizing: node.node_type == NodeType::TextInput as u8
-                && node.bindings.iter().map(|id| p.binding(id)).any(|b| {
-                    b.kind == BindingKind::Style
-                        && b.id == crate::vocab::StyleId::FieldSizing as u16
-                        && crate::direct(&p.code_at(b.expr), Opcode::Str)
-                            .is_some_and(|s| p.str(StrId(s)) == "content")
-                }),
+            content_sizing: Self::growing_textarea(p, &node),
+            #[cfg(exact_native)]
+            selection_change: node.node_type == NodeType::TextInput as u8
+                && handles(p, &node, EventKind::Selectionchange),
             placeholder_colour: node
                 .bindings
                 .iter()
@@ -378,9 +388,11 @@ impl Site {
 }
 
 pub(super) fn press_handler(p: &Plan, node: &exact_plan::NodesRow) -> bool {
-    node.handlers
-        .iter()
-        .any(|id| p.handler(id).event == EventKind::Press)
+    handles(p, node, EventKind::Press)
+}
+
+fn handles(p: &Plan, node: &exact_plan::NodesRow, event: EventKind) -> bool {
+    node.handlers.iter().any(|id| p.handler(id).event == event)
 }
 
 pub(super) const BUTTON_METRICS: bool = cfg!(any(not(exact_core_product), exact_button_metrics));
@@ -469,10 +481,7 @@ pub(super) fn editor_sizing(
     node: &exact_plan::NodesRow,
     binding: &exact_plan::BindingsRow,
 ) -> bool {
-    if node.node_type != NodeType::TextInput as u8
-        || literal_prop(plan, node, PropId::SemanticTag)
-            .is_none_or(|tag| plan.str(tag) != "textarea")
-    {
+    if !crate::native_tables::is_textarea(plan, node) {
         return false;
     }
     let value = crate::direct(&plan.code_at(binding.expr), Opcode::Str).map(|s| plan.str(StrId(s)));
@@ -486,10 +495,7 @@ pub(super) fn editor_sizing(
                 .iter()
                 .map(|b| plan.binding(b))
                 .any(|b| b.kind == BindingKind::Prop && b.id == PropId::Value as u16)
-                && node
-                    .handlers
-                    .iter()
-                    .any(|h| plan.handler(h).event == exact_plan::EventKind::Input)
+                && handles(plan, node, EventKind::Input)
         }
         _ => false,
     }
@@ -659,9 +665,7 @@ fn may_emit_none(mut code: &[u8]) -> bool {
 /// overflow declaration on any node.
 pub fn needs_clips(p: &Plan, n: &exact_plan::NodesRow) -> bool {
     use crate::vocab::{NodeType, StyleId};
-    NodeType::ALL
-        .iter()
-        .any(|ty| *ty as u16 == u16::from(n.node_type) && ty.scrolls_by_default())
+    NodeType::from_wire(n.node_type).is_some_and(NodeType::scrolls_by_default)
         || n.bindings.iter().map(|id| p.binding(id)).any(|b| {
             b.kind == BindingKind::Style
                 && (b.id == StyleId::OverflowX as u16 || b.id == StyleId::OverflowY as u16)
@@ -908,7 +912,7 @@ fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId, all_ltr: &mut Optio
     let mut scoped = true;
     crate::code::Scan::default().walk(&p.code_at(binding.expr), |step| {
         if step.op == Opcode::LoadSlot {
-            let id = exact_plan::SlotsId(step.operand as u32);
+            let id = exact_plan::SlotsId(step.args[0] as u32);
             let slot = p.slot(id);
             scoped &= slot.owner.is_none() && !slot.late && p.route_hold_slot() != Some(id);
         } else if step.op == Opcode::LoadDerive {
@@ -941,15 +945,10 @@ fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId, all_ltr: &mut Optio
 /// Resolve the two authored axes with the kernel rule and the scroll node's default.
 pub(super) fn clip_axes(p: &Plan, n: &exact_plan::NodesRow) -> [bool; 2] {
     use crate::vocab::{NodeType, Overflow, StyleId};
-    let scroll = NodeType::from_wire(n.node_type).is_some_and(|ty| ty.scrolls_by_default());
-    let mut axes = [
-        Overflow::Visible,
-        if scroll {
-            Overflow::Auto
-        } else {
-            Overflow::Visible
-        },
-    ];
+    let mut axes = [Overflow::Visible; 2];
+    if NodeType::from_wire(n.node_type).is_some_and(NodeType::scrolls_by_default) {
+        axes[1] = Overflow::Auto;
+    }
     for id in n.bindings.iter() {
         let b = p.binding(id);
         if b.kind != BindingKind::Style
