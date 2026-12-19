@@ -585,7 +585,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             } else if input && args.len() + 1 == s.plan.action(action).params.len as usize {
                 if let Some(value) = args.last().filter(|v| v.is_str()) {
                     // A full value alone supplies neither a caret nor an insertion.
-                    args.push(crate::input_record(value, false, 0, "", None));
+                    args.push(crate::input_record(value, false, 0..0, "", None));
                 }
             }
             s.invoke(action, &args, context, |_, _| Ok(()))
@@ -600,14 +600,12 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         extra_args: &[Value],
         now: Option<f64>,
     ) -> Result<Vec<SlotsId>, ActionError> {
+        use EventKind::{Pointerdown, Pointermove, Pointerup, Selectionchange};
         let missing = ActionError::Event(EventError::UnknownTarget(target));
         self.sampled(now, missing, |s| {
             let (action, mut args, context) = s.invocation(target, kind, None)?;
-            let pointer = matches!(
-                kind,
-                EventKind::Pointerdown | EventKind::Pointermove | EventKind::Pointerup
-            );
-            if !pointer || args.len() < s.plan.action(action).params.len as usize {
+            let optional = matches!(kind, Pointerdown | Pointermove | Pointerup | Selectionchange);
+            if !optional || args.len() < s.plan.action(action).params.len as usize {
                 args.extend_from_slice(extra_args);
             }
             s.invoke(action, &args, context, |_, _| Ok(()))

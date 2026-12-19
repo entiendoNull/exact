@@ -125,19 +125,19 @@ pub const fn supports_colour_roles(column: Option<StyleColumn>) -> bool {
         && !matches!(column, Some(StyleColumn::Ios))
 }
 
-/// Contract `InputEvent` in field order with a collapsed UTF-16 selection.
+/// Contract `InputEvent` in field order with a half-open UTF-16 selection.
 pub fn input_record(
     value: &Value,
     checked: bool,
-    caret: usize,
+    selection: core::ops::Range<usize>,
     kind: &str,
     data: Option<&str>,
 ) -> Value {
     Value::record(vec![
         value.clone(),
         Value::Bool(checked),
-        Value::Number(caret as f64),
-        Value::Number(caret as f64),
+        Value::Number(selection.start as f64),
+        Value::Number(selection.end as f64),
         Value::str("none"),
         Value::str(kind),
         data.map_or(Value::NONE, |s| Value::some(Value::str(s))),

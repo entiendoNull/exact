@@ -59,17 +59,8 @@ pub(super) fn field_selection(request: u64, value: &str) -> Option<Value> {
             units = units.checked_sub(chars.next()?.len_utf16() as u32)?;
         }
     }
-    Some(Value::record(vec![
-        Value::str(value),
-        Value::Bool(false),
-        Value::Number(f64::from(start)),
-        Value::Number(f64::from(end)),
-        Value::str("none"),
-        Value::str(""),
-        Value::Option(None),
-        Value::Bool(false),
-        Value::Bool(false),
-    ]))
+    let range = start as usize..end as usize;
+    Some(exact_core_plan::input_record(&Value::str(value), false, range, "", None))
 }
 
 pub(super) fn parse_core_gesture_commit(

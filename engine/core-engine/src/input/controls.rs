@@ -6,7 +6,7 @@ use exact_core::{scene_delta::Properties, SlotId};
     not(exact_core_product),
     any(not(exact_native), feature = "development")
 ))]
-pub(crate) use exact_core_plan::input_record;
+use exact_core_plan::input_record;
 use exact_core_plan::vocab::PropId;
 use exact_engine_api::{Verdict, Write};
 use exact_plan::{EventKind, Value};
@@ -438,7 +438,7 @@ where
                     && props.flag(PropId::Editable as u16) != Some(false)
             },
             files,
-            input_record(&Value::str(""), false, 0, "", None),
+            input_record(&Value::str(""), false, 0..0, "", None),
             writes,
         )
     }
@@ -570,7 +570,7 @@ where
             || props.flag(PropId::Checked as u16) != Some(true);
         let raw = props.owned(StringProperty::Value).ok().flatten();
         let value = Value::str(raw.as_deref().unwrap_or("on"));
-        let record = input_record(&value, next, 0, "", None);
+        let record = input_record(&value, next, 0..0, "", None);
         Some(self.deliver_input_then_change(
             id,
             events,

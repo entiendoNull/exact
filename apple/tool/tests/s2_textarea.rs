@@ -180,7 +180,7 @@ import Foundation
 import UIKit
 
 enum SceneTable: UInt32 { case fieldhints = 1, textcolour = 2, fieldinsets = 3 }
-enum SceneNativeEvent: UInt32 { case focus = 4, blur = 5, fieldselection = 40 }
+enum SceneNativeEvent: UInt32 { case focus = 4, blur = 5, fieldselection = 41 }
 enum SceneFlag {
   static let pressable: UInt32 = 1 << 0
   static let editable: UInt32 = 1 << 1
@@ -705,7 +705,13 @@ struct TextAreaProbeMain {
     area.becomeFirstResponder()
     // Offsets span source UTF-16 units. A retired target cannot post from a queued callback.
     func settleSelection() {
-      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+      var drained = false
+      DispatchQueue.main.async { drained = true }
+      let deadline = Date().addingTimeInterval(2)
+      while !drained && Date() < deadline {
+        RunLoop.main.run(mode: .default, before: deadline)
+      }
+      check(drained, "the selection callback did not finish")
     }
     area.text = "B🌊c"
     area.selectedRange = NSRange(location: 1, length: 2)

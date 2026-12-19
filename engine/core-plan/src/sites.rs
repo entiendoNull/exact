@@ -266,6 +266,8 @@ pub struct Site {
     pub press: bool,
     #[cfg(exact_native)]
     pub content_sizing: bool,
+    #[cfg(exact_native)]
+    pub selection_change: bool,
 }
 impl Site {
     /// The complete handler must be just `nav = back(nav)`. Arguments, forwarded
@@ -332,6 +334,9 @@ impl Site {
             clips: axes(clips, p, &node) == [true, true],
             #[cfg(exact_native)]
             content_sizing: Self::growing_textarea(p, &node),
+            #[cfg(exact_native)]
+            selection_change: node.node_type == NodeType::TextInput as u8
+                && node.handlers.iter().any(|id| p.handler(id).event == EventKind::Selectionchange),
             placeholder_colour: node
                 .bindings
                 .iter()

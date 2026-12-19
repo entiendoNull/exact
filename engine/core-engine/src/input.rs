@@ -724,7 +724,7 @@ where
                 let Some(record) = gesture_commit::field_selection(request, value) else {
                     return Verdict::Dropped;
                 };
-                self.deliver_action(id, event, Some(record), writes)
+                self.deliver_action_args(id, event, &[record], writes)
             }
             NativeEvent::IntrinsicSize => self.dispatch_native_size(target, request, value),
             NativeEvent::Refresh | NativeEvent::ScrollDragStart => {
