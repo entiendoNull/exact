@@ -304,9 +304,13 @@ component App:
 `;
       const { result, out } = build(`submit-width-${dev}`, source, dev);
       expect(result.exitCode, result.stdout.toString()).toBe(0);
-      await visit(readFileSync(join(out, 'index.html'), 'utf8'), async (page, url) => {
-        await page.goto(url.href);
+      const html = readFileSync(join(out, 'index.html'), 'utf8');
+      await visit(html, async (page, url) => {
         const field = page.getByRole('textbox', { name: 'Draft' });
+        // Activation can repair a missing style before the first measurement.
+        await page.goto(new URL('/cold', url).href);
+        expect((await field.boundingBox()).width).toBe(440);
+        await page.goto(url.href);
         const toggle = page.getByRole('button', { name: 'Toggle' });
         for (const [index, value] of ['first', 'second'].entries()) {
           if (index) {
@@ -321,7 +325,9 @@ component App:
           await page.getByTestId('saved').filter({ hasText: value }).waitFor();
           expect(await page.getByTestId('count').textContent()).toBe(String(index + 1));
         }
-      });
+      }, path => path === '/cold' ? new Response(html, {
+        headers: { 'content-type': 'text/html', 'content-security-policy': "script-src 'none'" },
+      }) : undefined);
     });
     test(`a keyed list can reorder without a virtual rail (dev=${dev})`, async () => {
       const source = `component App:
