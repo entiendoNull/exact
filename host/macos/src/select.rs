@@ -107,8 +107,8 @@ selection_flags! {
         ],
         false => [
             worlds, tier2, gestures, tier2_stress_lab, debug_info, mac_reader,
-            ibex_carrier, app_modules, app_module_views, worker_haptics, delivery_check, wakelock,
-            orientationlock, audio, clipboard_writer, bar_menus, arrangement, key_routes,
+            ibex_carrier, app_modules, app_module_views, worker_haptics, delivery_check,
+            wakelock, orientationlock, audio, clipboard_writer, bar_menus, arrangement, key_routes,
             file_picker, select_control, switch_control, button_metrics, root_settings,
         ],
     }
