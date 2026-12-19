@@ -1,9 +1,11 @@
 import UIKit
 
-/// Both editor types defer controlled writes during composition (LLP 1245.000 S2).
+/// Shared controlled-input surface implemented by `UITextField` and `SceneTextArea` (`UITextView`)
+/// so IME composition guards, controlled-value sync, styling, and input/change/blur posting obey
+/// one semantics (`LLP 1245.000` S2, `P11`).
 @MainActor
 protocol TextInputView: UIView, UITextInput {
-  var text: String? { get set }
+  var textInputText: String { get set }
   var textInputIsEditing: Bool { get }
   var textInputIsEnabled: Bool { get }
   var textInputHost: SessionView? { get }
@@ -20,9 +22,6 @@ protocol TextInputView: UIView, UITextInput {
     _ spell: UITextSpellCheckingType, _ secure: Bool
   ) -> Bool
 }
-extension TextInputView {
-  var textInputText: String { text ?? "" }
-}
 extension Snapshot {
   // A native editor can cross its own header cover. The scene still checks
   // modal ownership, other covers and authored inert ancestors.
@@ -33,6 +32,10 @@ extension Snapshot {
   }
 }
 extension UITextField: TextInputView {
+  var textInputText: String {
+    get { text ?? "" }
+    set { text = newValue }
+  }
   var textInputIsEditing: Bool { isEditing }
   var textInputIsEnabled: Bool { isEnabled }
   var textInputHost: SessionView? { delegate as? SessionView ?? searchFieldOwner(self) }
@@ -89,11 +92,8 @@ enum FieldCompletionBoundary {
 extension SessionView {
   @discardableResult @inline(__always)
   func fieldCompletion<T>(_ field: T, _ boundary: FieldCompletionBoundary) -> Bool { false }
-  @inline(__always)
   func cancelFieldCompletion<T>(_ id: T) -> Bool { false }
-  @inline(__always)
   func fieldCompletionInputsDrained<T>(_ remaining: T) {}
-  @inline(__always)
   func fieldCompletionInputSettled<T>(_ id: T) {}
   @inline(__always) func textInputReadsValue<T>(_ flags: T) -> Bool { true }
   @inline(__always) private func permitsEdit<T>(_ flags: T) -> Bool { true }
@@ -150,12 +150,10 @@ extension SessionView: UITextFieldDelegate {
       finishTextInputChange(UInt32(clamping: field.tag), field)
     }
     func cancelFieldChange(_ id: UInt32) {
-      if cancelFieldCompletion(id) {
-        changeDrafts[id] = nil
-        clearCompositionCapture(id)
-        return
+      let cancelled = cancelFieldCompletion(id)
+      if changeDrafts.removeValue(forKey: id)?.owner != nil && !cancelled {
+        dirtyFields[id] = .some(nil)
       }
-      if changeDrafts.removeValue(forKey: id)?.owner != nil { dirtyFields[id] = .some(nil) }
       clearCompositionCapture(id)
     }
     private func discardFieldDraft(_ id: UInt32, retainingCapture: Bool) {
@@ -238,10 +236,13 @@ extension SessionView: UITextFieldDelegate {
     func textInputIsChangeOnly(_ flags: UInt32) -> Bool {
       flags & SceneFlag.fieldPolicy != 0 && flags & SceneFlag.fieldInput == 0
     }
+    func textFieldShouldClear(_ field: UITextField) -> Bool {
+      textInputPermitsEdit(field)
+    }
     func textField(
       _ field: UITextField, shouldChangeCharactersIn _: NSRange, replacementString _: String
     ) -> Bool {
-      textInputPermitsEdit(field, continuingComposition: true, requireEditable: false)
+      textInputPermitsEdit(field, continuingComposition: true)
     }
   #endif
   func resetRecycledInput(_ id: UInt32, _ view: UIView) {
@@ -249,7 +250,7 @@ extension SessionView: UITextFieldDelegate {
     let composing = input.markedTextRange != nil
     retireField(id, input)
     input.textInputResetRecycled()
-    if !composing { input.text = "" }
+    if !composing { input.textInputText = "" }
   }
   func retireField(_ id: UInt32, _ input: TextInputView) {
     if let field = input as? UITextField { clearUnpostedFieldCapture(field) }
@@ -258,7 +259,7 @@ extension SessionView: UITextFieldDelegate {
     clearTextInputChange(id)
     clearTextInputHeldKeys(id)
     clearTextInputPrivateCapture(id)
-    if input.textInputIsSecure { input.text = "" }
+    if input.textInputIsSecure { input.textInputText = "" }
   }
   func readTextInput(_ id: UInt32, _ input: TextInputView) -> String {
     worked("field-read", id)
@@ -291,23 +292,27 @@ extension SessionView: UITextFieldDelegate {
         }
       }
     } else {
-      input.text = value
+      input.textInputText = value
     }
     if let field = input as? UITextField { clearUnpostedFieldCapture(field) }
     clearTextInputPrivateCapture(id)
   }
-  func textInputPermitsEdit(
-    _ input: TextInputView, continuingComposition: Bool = false, requireEditable: Bool = true
-  ) -> Bool {
+  func textInputPermitsEdit(_ input: TextInputView, continuingComposition: Bool = false) -> Bool {
     let id = UInt32(clamping: input.tag)
     guard views[id] === input, let snapshot, let node = snapshot.node(id),
       !snapshot.fieldInert(id), node.flags & SceneFlag.disabled == 0,
-      !requireEditable || node.flags & SceneFlag.editable != 0
+      node.flags & SceneFlag.editable != 0
     else { return false }
     return (continuingComposition && input.markedTextRange != nil)
       || permitsEdit(node.flags)
   }
+  func revealInputCaret(_ input: TextInputView) {
+    #if SCROLL
+      KeyboardHost.revealInsertionPoint(input, in: self)
+    #endif
+  }
   func textInputDidBegin(_ input: TextInputView) {
+    revealInputCaret(input)
     beginTextInputChange(UInt32(clamping: input.tag), input)
     #if FIELD_KEYS
       (input.window as? KeyWindow)?.editing = input
@@ -369,6 +374,7 @@ extension SessionView: UITextFieldDelegate {
     textInputDidChangeSelection(field)
   }
   func textInputDidChangeSelection(_ field: TextInputView) {
+    revealInputCaret(field)
     let id = UInt32(clamping: field.tag)
     fieldCompletion(field, .selection)
     guard composingFields[id] != nil, views[id] === field, field.markedTextRange == nil else {
@@ -402,7 +408,7 @@ extension SessionView: UITextFieldDelegate {
     let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
     let color = ink.map { packedControlColour($0.light, $0.dark) } ?? .label
     let alignment = textInputAlignmentFor(id)
-    if let field, preserveSearchFont(field, snapshot, id) {
+    if let field, nativeSearchField(field), preserveSearchFont(field, snapshot, id) {
       field.textColor = color
       if let alignment { field.textAlignment = alignment }
     } else {

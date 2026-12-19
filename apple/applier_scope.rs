@@ -24,9 +24,7 @@ const NON_APPLIER: &[&str] = &[
     "ScrollButton.swift",
     "DeleteDismissal.swift",
     "LinkOffer.swift",
-    // Focus, Return and selection callbacks send editor events to the session.
-    "FieldEvents.swift",
-    "FieldCompletionReturn.swift",
+    // Selection commands post edits through UITextView. They never apply scene revisions.
     "MarkdownMenu.swift",
     "WindowHost.swift",
     "SplitHost.swift",

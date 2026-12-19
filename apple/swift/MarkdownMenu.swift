@@ -12,7 +12,8 @@ extension SessionView {
     func permits(_ host: SessionView, _ view: SceneTextArea) -> Bool {
       // A discontiguous selection can have the same enclosing range.
       if #available(iOS 26.0, *), view.selectedRanges.count != 1 { return false }
-      guard host.views[id] === view, host.snapshot?.node(id)?.generation == generation,
+      guard view.textInputHost === host, view.tag == Int(id),
+        host.snapshot?.node(id)?.generation == generation,
         let hints: ExactSceneFieldHints = host.snapshot?.row(id, .fieldhints)
       else { return false }
       return hints.markdown != 0 && view.isEditable && view.markedTextRange == nil

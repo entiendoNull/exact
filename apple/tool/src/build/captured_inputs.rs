@@ -257,7 +257,7 @@ impl CapturedInputs {
             (native, "resize_with_sample", "int32_t", "void *, const ExactViewportSample *"),
             (native, "keyboard_settled", "int32_t", "void *, float"),
             (native, "update_view_geometry", "int32_t", "void *, uint64_t, ExactContentOwnerId, const ExactLayoutRegions *, const ExactSafeAreaInsets *"),
-            (native, "update_scroll_geometry", "int32_t", "void *, uint64_t, ExactContentOwnerId, const ExactSafeAreaInsets *"),
+            (native, "update_scroll_geometry", "int32_t", "void *, uint64_t, ExactContentOwnerId, const ExactScrollMeasurement *"),
             (native, "resize_placed", "int32_t", "void *, const ExactViewportSample *, float"),
             (native, "resize_placed_chain", "int32_t", "void *, const ExactViewportSample *, float, const ExactNativeBand *, size_t"),
         ] {
@@ -278,7 +278,7 @@ impl CapturedInputs {
         emit(
             native,
             "next_scroll_geometry",
-            "bool",
+            "uint8_t",
             "void *, size_t *, ExactContentOwnerId *",
         );
         for (name, output) in [
@@ -419,17 +419,30 @@ pub(super) fn add_event_sources(
 }
 
 impl super::swift_hooks::SwiftHooks {
-    pub(crate) fn select_header_search(&mut self, search: bool, sources: &mut Vec<PathBuf>) {
-        if self.owner.inspector && self.window_host {
-            sources.push(crate::root().join("apple/swift/Inspector.swift"));
-        }
+    pub(crate) fn select_editors(
+        &mut self,
+        header: bool,
+        keyboard: bool,
+        sources: &mut Vec<PathBuf>,
+    ) {
         self.header_search =
-            search && self.field && self.window_host && !self.worker_engine && !self.canvas;
-        if self.header_search {
-            sources.push(crate::root().join("apple/swift/HeaderSearch.swift"));
-            sources.push(crate::root().join("apple/swift/SearchFont.swift"));
-            if self.owner.search_detail {
-                sources.push(crate::root().join("apple/swift/SearchResults.swift"));
+            header && self.field && self.window_host && !self.worker_engine && !self.canvas;
+        let detail = self.header_search && self.owner.search_detail;
+        let search_insets = self.search_field && self.padded_fields;
+        for (selected, name) in [
+            (self.owner.inspector && self.window_host, "Inspector"),
+            (self.header_search, "HeaderSearch"),
+            (self.header_search, "SearchFont"),
+            (detail, "SearchResults"),
+            (keyboard, "KeyboardHost"),
+            (self.textarea, "TextArea"),
+            (self.growing_textarea, "GrowingTextArea"),
+            (self.padded_fields, "InsetTextField"),
+            (self.search_field, "SearchField"),
+            (search_insets, "InsetSearchTextField"),
+        ] {
+            if selected {
+                sources.push(crate::root().join(format!("apple/swift/{name}.swift")));
             }
         }
     }
@@ -444,23 +457,6 @@ pub(super) fn no_header_search(swift: &mut String) {
              @MainActor @inline(__always) func searchKeyboardDefaults(_ field: UITextField, _ keyboard: inout UIKeyboardType, _ correction: inout UITextAutocorrectionType) {}\n\
              @MainActor @inline(__always) func searchFieldOwner(_ field: UITextField) -> SessionView? { nil }\n"
         );
-}
-
-pub(super) fn add_editor_sources(
-    sources: &mut Vec<PathBuf>,
-    keyboard: bool,
-    insets: bool,
-    textarea: bool,
-) {
-    for (selected, name) in [
-        (keyboard, "KeyboardHost"),
-        (insets, "InsetTextField"),
-        (textarea, "TextArea"),
-    ] {
-        if selected {
-            sources.push(crate::root().join(format!("apple/swift/{name}.swift")));
-        }
-    }
 }
 
 pub(super) fn emit_field_entries(

@@ -1,13 +1,12 @@
 import UIKit
 
 @inline(__always) private func layoutTextMaterial<T: UIView>(_: T) {}
-@inline(__always) private func revealEditedCaret<T: UIView>(_: T, in _: SessionView) {}
 
 /// Multiline input shares controlled values and composition with UITextField (LLP 1245.000 S2).
 @MainActor
 class SceneTextArea: UITextView, TextInputView {
   let placeholderLabel = UILabel()
-  fileprivate var editingActive = false
+  private var editingActive = false
   fileprivate var sceneTraits: UIAccessibilityTraits = []
 
   // Even an empty assignment to UIKit suppresses the live keyboard focus trait.
@@ -33,7 +32,7 @@ class SceneTextArea: UITextView, TextInputView {
     preconditionFailure("create a SceneTextArea from scene revision state")
   }
 
-  override var text: String? { didSet { syncPlaceholderVisibility() } }
+  override var text: String! { didSet { syncPlaceholderVisibility() } }
   override var font: UIFont? {
     didSet {
       placeholderLabel.font = font
@@ -63,7 +62,12 @@ class SceneTextArea: UITextView, TextInputView {
   func syncPlaceholderVisibility() {
     placeholderLabel.isHidden = hasText || (placeholderLabel.text?.isEmpty ?? true)
   }
+  func setEditingActive(_ active: Bool) { editingActive = active }
 
+  var textInputText: String {
+    get { text ?? "" }
+    set { text = newValue }
+  }
   var textInputIsEditing: Bool { editingActive || isFirstResponder }
   var textInputIsEnabled: Bool { isUserInteractionEnabled && isEditable }
   var textInputHost: SessionView? { delegate as? SessionView }
@@ -131,13 +135,13 @@ extension SessionView: UITextViewDelegate {
   }
   func textViewDidBeginEditing(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }
-    area.editingActive = true
+    area.setEditingActive(true)
     textInputDidBegin(area)
   }
   func textViewDidChange(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }
     area.syncPlaceholderVisibility()
-    revealEditedCaret(area as UITextView, in: self)
+    revealInputCaret(area)
     if listensToFieldEdits() { textInputDidEdit(area) }
   }
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -146,7 +150,7 @@ extension SessionView: UITextViewDelegate {
   }
   func textViewDidEndEditing(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }
-    area.editingActive = false
+    area.setEditingActive(false)
     textInputDidEnd(area)
   }
 }
