@@ -15,17 +15,24 @@ struct UIApplication {
 
 @MainActor final class ScreenController {}
 final class SessionView: NSObject {
-  var session: UnsafeMutableRawPointer?
   func syncWindowAuthFence() {}
+  var session: UnsafeMutableRawPointer? { nil }
   func take() { preconditionFailure() }
-  func refuse(_ reason: String) { preconditionFailure(reason) }
+  func refuse(_ message: String) { preconditionFailure(message) }
+}
+
+// This launch has no outstanding update check.
+func takeDeliveryCheck(_: UnsafeMutableRawPointer) -> Bool { false }
+func deliveryChecked(_: UnsafeMutableRawPointer, _: UInt8, _: UInt64, _: Bool) -> Bool {
+  preconditionFailure()
 }
 
 final class DeliveryHost {
-  enum CheckStatus { case idle, checking, current, selected, failed }
-  func observeChecks(_ owner: AnyObject, report: @escaping (CheckStatus, UInt64, Bool) -> Void) {
-    precondition(Self.attached(to: owner) === self)
+  enum CheckStatus {
+    case failed
+    var code: UInt8 { preconditionFailure() }
   }
+  func observeChecks(_: SessionView, _: (CheckStatus, UInt64, Bool) -> Void) {}
   func checkForUpdate() { preconditionFailure() }
 
   static func launchBundled() -> DeliveryHost? {
