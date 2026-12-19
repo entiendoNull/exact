@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod apple;
-pub use apple::{apple_access, AppleAccess, AppleAccessError};
+pub use apple::{apple_access, check_ios_location, AppleAccess, AppleAccessError};
 mod linux;
 pub use linux::{linux_access, LinuxAccess};
 mod parse;
@@ -303,7 +303,9 @@ fn add_sources(
         // A declaration lists every host. Preserve a broken adapter's
         // diagnostic there until the corresponding target is selected.
         let files = if targets.contains(&target) {
-            match source_files(root, target, consulted) {
+            match apple::check_recording(&schema.slices[0].grants, target)
+                .and_then(|_| source_files(root, target, consulted))
+            {
                 Ok(files) => files,
                 Err(reason) if targets.len() > 1 => {
                     refusal = Some(reason);
