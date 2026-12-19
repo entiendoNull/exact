@@ -15,10 +15,19 @@ struct UIApplication {
 
 @MainActor final class ScreenController {}
 final class SessionView: NSObject {
+  var session: UnsafeMutableRawPointer?
   func syncWindowAuthFence() {}
+  func take() { preconditionFailure() }
+  func refuse(_ reason: String) { preconditionFailure(reason) }
 }
 
 final class DeliveryHost {
+  enum CheckStatus { case idle, checking, current, selected, failed }
+  func observeChecks(_ owner: AnyObject, report: @escaping (CheckStatus, UInt64, Bool) -> Void) {
+    precondition(Self.attached(to: owner) === self)
+  }
+  func checkForUpdate() { preconditionFailure() }
+
   static func launchBundled() -> DeliveryHost? {
     UIApplication.current.get()!.launches += 1
     return DeliveryHost()

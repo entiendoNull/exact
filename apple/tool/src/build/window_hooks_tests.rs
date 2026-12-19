@@ -191,10 +191,15 @@ fn routed_haptic_update_selects_one_release_for_every_window() {
         &header,
         r#"#include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 static inline void *exact_app_create(const uint8_t *bytes, size_t count) {
     return count == 1 ? (void *)(uintptr_t)*bytes : NULL;
 }
 static inline void exact_app_destroy(void *app) {}
+static inline bool exact_take_delivery_check(void *session) { return false; }
+static inline bool exact_delivery_checked(void *session, uint8_t code, uint64_t seq, bool staged) {
+    return false;
+}
 "#,
     )
     .unwrap();
@@ -212,6 +217,7 @@ static inline void exact_app_destroy(void *app) {}
         let mut hooks = String::new();
         emit_app_hooks(&mut hooks, true, ibex_carrier);
         assert!(links.contains(&hooks));
+        crate::build::delivery::link_checks("exact_", &mut String::new(), &mut hooks);
         assert!(!links.contains("DeliveryHost.transfer(from: screen"));
         let prepare = links
             .lines()
