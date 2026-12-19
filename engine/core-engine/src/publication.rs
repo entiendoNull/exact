@@ -835,6 +835,15 @@ impl<const SELECT: u32> Sites<SELECT> {
                 children: host.children,
             });
         }
+        if cfg!(exact_text_root) {
+            let flags = kind.flags();
+            let text = row.text.try_string().map_err(fault)?;
+            insert(sides, Text::new(node), text);
+            return Ok(Item {
+                node: Node::new(node, generation, kind as u32, flags, x, y, width, height),
+                children: host.children,
+            });
+        }
         let extended = core.reader_extended(row.id);
         let paint = if SELECT & exact_core_plan::MOUNTED_STYLE != 0 {
             core.paint(site.declaration, row, [width, height])

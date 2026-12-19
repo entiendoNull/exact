@@ -297,7 +297,14 @@ impl Snapshot {
             (Some(roots), items)
         };
         let (present_mask, entries, utf8_str) = validate_sides(r)?;
-        let gone = self.removed_nodes(&r.removals)?;
+        let gone = if cfg!(exact_text_root) {
+            if !r.removals.is_empty() {
+                return Err("a fixed text revision cannot remove rows".into());
+            }
+            GoneSet::from_sorted(Vec::new())
+        } else {
+            self.removed_nodes(&r.removals)?
+        };
         let insertions = self.generations_check(&items, |n| gone.contains(n), whole)?;
         // A whole snapshot is checked and installed against an empty scene; a refusal puts the
         // held one back.
@@ -432,7 +439,7 @@ impl Snapshot {
         #[cfg(test)]
         let entry_changes =
             NavigationChanges { keep_empty_top: seed == ApplySeed::KeepEmptyTop, ..entry_changes };
-        let _removed_reads = self.sides.remove_gone(gone);
+        let _removed_reads = if cfg!(exact_text_root) { 0 } else { self.sides.remove_gone(gone) };
         #[cfg(any(test, exact_canvas_measure))]
         {
             touched += _removed_reads;
@@ -443,7 +450,9 @@ impl Snapshot {
             #[cfg(any(test, exact_canvas_measure))]
             &mut touched,
         )?;
-        self.update_navigation(entry_changes);
+        if !cfg!(exact_text_root) {
+            self.update_navigation(entry_changes);
+        }
         // A new generation may reuse the same parent link. Retire its old record in full.
         if !gone.is_empty() {
             self.authored_inert -= self.items.remove_many(gone);

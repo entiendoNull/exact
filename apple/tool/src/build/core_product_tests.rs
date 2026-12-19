@@ -523,7 +523,7 @@ fn only_a_fixed_literal_uses_the_text_session() {
         (&boxes, false, false, "transport"),
     ] {
         let mut selected = Selected::for_build(&BuildAction::Link, development);
-        selected.select_text_root(plan, updates);
+        let piece = selected.base_session(plan, updates);
         let (_, registry) = register_plan(&mut selected, plan);
         let archive = selected
             .archive(
@@ -533,7 +533,7 @@ fn only_a_fixed_literal_uses_the_text_session() {
                     ..Options::release(false)
                 },
                 Path::new("/catalogue"),
-                ("rust", "aarch64-apple-ios", "session"),
+                ("rust", "aarch64-apple-ios", piece),
                 false,
             )
             .unwrap();

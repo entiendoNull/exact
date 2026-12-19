@@ -386,7 +386,7 @@ impl Selected {
         self.module_host || self.is_dynamic_core()
     }
 
-    pub(super) fn select_text_root(&mut self, plan: &exact_plan::Plan, updates: bool) {
+    pub(super) fn base_session(&mut self, plan: &exact_plan::Plan, updates: bool) -> &'static str {
         self.text_root = !self.development
             && !self.packages.selected()
             && !updates
@@ -395,6 +395,13 @@ impl Selected {
             && !plan.uses_components_format()
             && !plan.root_settings_required()
             && plan.theme.is_empty();
+        if self.text_root {
+            "session"
+        } else {
+            // Transport exports the general session. Without a request entry
+            // the linker strips the carrier.
+            "transport"
+        }
     }
 
     pub(super) fn select_plan_updates(&mut self, updates: bool) {
@@ -626,18 +633,9 @@ impl Selected {
                 );
                 archive(out, &plan, self.links.as_deref())
             }
-            None => {
-                // The base transport archive also exports the general session. Without a
-                // request entry, dead stripping removes the carrier.
-                let piece = if (catalogue, piece) == ("rust", "session") && !self.text_root {
-                    "transport"
-                } else {
-                    piece
-                };
-                Ok(prebuilt.join(format!(
-                    "{catalogue}/{target}/release/libexact_apple_{piece}.a"
-                )))
-            }
+            None => Ok(prebuilt.join(format!(
+                "{catalogue}/{target}/release/libexact_apple_{piece}.a"
+            ))),
         }
     }
 }

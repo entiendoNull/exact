@@ -2,7 +2,7 @@
 
 [hello]
 # A fixed text root uses the prebuilt literal session (LLP 1047.001.002 D1).
-# Measured 1,026,992 bytes for the executable and 1,028,499 bytes for the bundle.
+# Measured 928,952 bytes for the executable and 930,459 bytes for the bundle.
 executable_bytes = 1032192
 bundle_bytes = 1032192
 "headers-alignment-and-linkedit" = 73728

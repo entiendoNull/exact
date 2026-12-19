@@ -382,12 +382,11 @@ fn build_at(
     let (mut delivery_json, mut auth) = (None, None);
     let (mut field_policy, mut field_input) = (false, false);
     let mut field_change = false;
-    let mut image_reports = false;
     let (mut box_paint, mut routed_paint) = (false, false);
     let dynamic_core = own.is_dynamic_core();
     let mut typography = resident.is_some() || dynamic_core;
-    let mut input_catalogue = false;
-    let mut request_catalogue = false;
+    let mut catalogue = String::new();
+    let mut piece = "session";
     let mut selected_inputs = None;
     let (mut dialog_commands, mut back_guards) = (false, false);
     let mut native_hints = resident.is_some() || !standalone_drawers.is_empty();
@@ -682,19 +681,6 @@ fn build_at(
         let mut delivery_header = String::new();
         delivery_json =
             delivery::prepare(app_dir, &mut delivery_header, &mut sources, &own.packages)?;
-        if !dedicated && session_archive.is_none() && !typography && !canvas {
-            own.select_text_root(&plan, delivery_json.is_some());
-        }
-        own.register(
-            &plan,
-            Some(&map),
-            navigation,
-            images,
-            native_hints,
-            scene_admission,
-            &mut header,
-            &mut registry,
-        )?;
         multiple_scenes = publication::supports_multiple_scenes(&plan);
         let appearance = canvas
             || dynamic_core
@@ -713,11 +699,7 @@ fn build_at(
         let text_styles = field || typography || crate::selection::text_styles(&plan);
         let inline_controls =
             swift_link::text_sources(&mut sources, text_styles, typography, &plan, reloadable);
-        if paragraphs {
-            registry += include_str!("../../swift/InlineParagraph.swift");
-        }
-        swift_link::select_system_bars(&mut sources, &plan, reloadable && native_hints);
-        request_catalogue = resident.is_some() || {
+        let request_catalogue = resident.is_some() || {
             let links = crate::selection::required_links(&bytes)?;
             links.requests.is_some() || links.transport.is_some()
         };
@@ -727,7 +709,6 @@ fn build_at(
             origin.check_view(text_styles, scroll || reports)?;
         }
         let clock = reloadable || crate::selection::clock(&plan);
-        image_reports = companion && resident.is_none() && reports;
         selected_inputs = if canvas {
             None
         } else if reloadable {
@@ -744,6 +725,54 @@ fn build_at(
                 hosts.needs_shown_input(dialogs.is_some()),
             )
         };
+        // Swift must pass a registry to every general archive, including a literal
+        // whose manifest selects captured inputs. Resolve the archive before emitting it.
+        catalogue = swift_hooks::scene_catalogue(
+            vectors,
+            scene_admission,
+            native_hints,
+            typography,
+            images,
+        );
+        piece = if companion && resident.is_none() && reports {
+            "image_reports"
+        } else if vectors && clock && !own.is_core() {
+            "vectors"
+        } else if companion {
+            if clock {
+                "images"
+            } else {
+                "images_shown"
+            }
+        } else if selected_inputs.is_some() {
+            if !clock {
+                "shown"
+            } else if typography && !native_hints && !(own.is_core() || own.is_dynamic_core()) {
+                "images"
+            } else {
+                "inputs"
+            }
+        } else if request_catalogue {
+            "transport"
+        } else if !dedicated && session_archive.is_none() && catalogue == "rust" {
+            own.base_session(&plan, delivery_json.is_some())
+        } else {
+            "session"
+        };
+        own.register(
+            &plan,
+            Some(&map),
+            navigation,
+            images,
+            native_hints,
+            scene_admission,
+            &mut header,
+            &mut registry,
+        )?;
+        if paragraphs {
+            registry += include_str!("../../swift/InlineParagraph.swift");
+        }
+        swift_link::select_system_bars(&mut sources, &plan, reloadable && native_hints);
         let worker_native_hints = native_hints && !hosts.uses_transform && !own.button_metrics;
         let worker_engine = swift_hooks::worker_engine_enabled(
             reports || own.button_metrics,
@@ -815,7 +844,6 @@ fn build_at(
             &mut header,
             &mut registry,
         );
-        input_catalogue = selected_inputs.is_some();
         let captured = selected_inputs.is_some() && origin.is_none();
         let placement =
             list_placement::select(&plan, captured, companion, resident.is_some(), &mut sources)?;
@@ -1372,7 +1400,6 @@ fn build_at(
             scene_admission,
             field_change,
             accessibility_hidden,
-            image_reports,
             field_policy,
             field_input,
             box_paint,
@@ -1388,8 +1415,8 @@ fn build_at(
             routed_paint,
             session_archive,
             ibex_carrier,
-            input_catalogue,
-            request_catalogue,
+            catalogue: &catalogue,
+            piece,
         },
         sources,
         action,

@@ -476,6 +476,10 @@ impl Visit for Pass<'_> {
         if self.active_mask & Header::table_bit(R::TABLE as u32) == 0 {
             return;
         }
+        if cfg!(exact_text_root) && !matches!(R::TABLE, Table::Text | Table::Font) {
+            self.result = Err("unexpected side table for a fixed text root".into());
+            return;
+        }
         self.table::<R>(self.commit);
     }
 }
@@ -545,7 +549,7 @@ impl Pass<'_> {
     #[inline(always)]
     fn table<R: Side>(&mut self, commit: bool) {
         let (held, incoming, table) = (R::of_mut(self.held), R::rows(self.revision), R::TABLE);
-        if self.removal_mask & Header::table_bit(table as u32) != 0 {
+        if !cfg!(exact_text_root) && self.removal_mask & Header::table_bit(table as u32) != 0 {
             for r in self.removals.iter().filter(|r| r.table == table as u32) {
                 #[cfg(any(test, exact_canvas_measure))]
                 {

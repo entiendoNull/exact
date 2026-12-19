@@ -8,8 +8,17 @@
 use crate::no_std_prelude::*;
 use alloc::collections::BTreeMap;
 use core::cell::{Ref, RefCell};
-use exact_scene::{each_side, Header, Item, Removal, Revision, Side, Sides, Snapshot, Table};
 use exact_scene::{Entry, Node, Tables, Visit};
+use exact_scene::{Header, Item, Removal, Revision, Side, Sides, Snapshot, Table};
+
+/// Compare, count and encode the same tables that projection can populate.
+fn published_sides(visitor: &mut impl Visit) {
+    if cfg!(exact_text_root) {
+        visitor.side::<exact_scene::Text>();
+    } else {
+        exact_scene::each_side(visitor);
+    }
+}
 
 /// Deltas published and not yet applied to the shown snapshot, at most.
 const BEHIND: usize = 64;
@@ -292,7 +301,7 @@ impl Publisher {
             return Err("a change needs an acknowledged base; publish whole".into());
         }
         let mut rows = 0;
-        each_side(&mut Count(&change.rows, &mut rows));
+        published_sides(&mut Count(&change.rows, &mut rows));
         if change.items.is_empty() && rows == 0 && change.removals.is_empty() {
             return Ok(None);
         }
@@ -468,7 +477,7 @@ fn compare<'a>(held: &Tables, tables: &'a Tables) -> Change<'a> {
         rows: Sides::default(),
         removals: Vec::new(),
     };
-    each_side(&mut diff);
+    published_sides(&mut diff);
     removals.append(&mut diff.removals);
     Change {
         items,
@@ -559,7 +568,7 @@ fn encode(header: Header, roots: &[u32], change: Change<'_>) -> Result<Revision,
         }
     }
     let mut feed = Feed(&mut r, &change.rows, Ok(()));
-    each_side(&mut feed);
+    published_sides(&mut feed);
     feed.2?;
     r.header.tables |= change
         .removals
