@@ -145,12 +145,18 @@ refuse lost matches by name, and the ordinary replay names new matches.
   percentages, em, rem and the font-relative units below in their listed
   contexts. Additive `calc()` uses those units in length-valued box and
   grid properties, with whitespace around the operators. Terms cancel in
-  double precision before the result narrows. Calculations
-  requiring a nonnegative range clamp or a zero percentage basis are refused.
+  double precision before the result narrows. An absolutely positioned
+  box has a definite percentage basis for width and height. Keep signed
+  terms in a calculation with a nonzero percentage so box sizing can
+  clamp the result after resolution. Refuse other calculations that need
+  a nonnegative range clamp, and refuse a zero percentage sum.
+  [CSS Values 4 §10.12](https://drafts.csswg.org/css-values-4/#calc-range)
   For static width, height and logical size declarations, including their
   minimum and maximum bounds, the converter follows pinned Chrome. It drops
-  `-moz-available` before the cascade and maps `-webkit-fill-available` to
-  `stretch`. Scripted assignments still require the standard value.
+  `-moz-available` and size property names used as values before the cascade.
+  For example, `width: max-width` leaves an earlier valid width in force.
+  It maps `-webkit-fill-available` to `stretch`. Scripted assignments still
+  require the standard value.
   Only the named logical box properties map to physical properties. The root
   must have zero margin and retain normal placement in the initial containing
   block. [CSS Values 4 §10](https://www.w3.org/TR/css-values-4/#calc-notation)
@@ -165,6 +171,30 @@ refuse lost matches by name, and the ordinary replay names new matches.
   The browser uses the native control and font in both the original page
   and the converter's reading. The solver uses the button's default border
   box and the text controls' content boxes.
+- **Flex and grid buttons.** A `button` directly under the unstyled body
+  can establish a flex or grid formatting context. The production button
+  frame fits an automatic width to the content and supplies the last
+  baseline when the items provide none. An explicit `fit-content` width
+  stays a CSS size keyword.
+  The pinned browser supplies 1 px of block padding, 6 px of inline
+  padding and a 2 px outset border on each unset edge.
+  A gap separates adjacent items, so an empty flex button with these
+  defaults measures 16 by 6 px regardless of the gap.
+  Admit horizontal left-to-right buttons with empty `div` or `span` items.
+  Use automatic or pixel sizes, with `fit-content` also allowed for
+  the button's width.
+  Use pixels for margins, padding, gaps and explicit grid columns.
+  Keep the native font on the button and its items. Apply the same
+  restrictions on the harness log and border-box size checks as for
+  empty controls. Exclude generated content and scripted changes.
+
+  A grid button with explicit pixel columns can also have text-only
+  items. Each item takes one cell in row order. A new row can change
+  the height without changing any column width. In this case check only
+  the border-box widths of grid buttons and their direct items. Both
+  browser documents keep the labels and must fit the viewport.
+  [HTML §15.5.3](https://html.spec.whatwg.org/multipage/rendering.html#button-layout)
+  · [CSS Grid 2 §§6.6, 8.5](https://www.w3.org/TR/css-grid-2/#min-size-auto)
 - **Named grid lines.** Track lists retain line names and `repeat()` in the
   browser reading. For placement, the grid solver numbers lines before
   `auto-fit` collapses empty tracks. Adjacent copies share an edge and each
@@ -724,6 +754,29 @@ sides use that basis, including on an orthogonal item. Compare the
 resulting string exactly after removing `px`.
 [CSS Grid 2 §6.4](https://www.w3.org/TR/css-grid-2/#item-margins) ·
 [CSSOM §9](https://drafts.csswg.org/cssom/#resolved-values)
+
+For `auto` margins, require a non-replaced block or flow root directly
+inside another such box. The DOM, layout tree and published fragment
+must agree on the parent.
+Keep automatic margins in layout units until the CSSOM read. The pinned
+browser converts the result to single-precision pixels before formatting
+six significant digits. For example, 524288.515625 px rounds to 524288.5 px
+and prints as `524288`. Compare the strings exactly and refuse exponential
+notation.
+
+- In horizontal block flow, measure a static, non-floating box from its
+  parent’s content edges. A float narrows the space for placement and
+  counts in the distance back to that edge. Automatic block-axis margins
+  are zero. [CSS 2 §10.3.3](https://www.w3.org/TR/CSS22/visudet.html#blockwidth)
+- For an absolutely positioned box, require a positioned parent. Measure
+  from its padding edges after applying the insets. If the insets cross,
+  keep the parent’s start inset and leave zero space between the insets.
+  An automatic inset makes automatic margins on that axis zero.
+  [CSS Position 3 §4.2](https://drafts.csswg.org/css-position/#abspos-margins)
+
+Keep a viewport meta element only with `width=device-width` and
+`initial-scale=1`, once each, in either order. Both documents must still
+pass the viewport checks at every call.
 
 The layout viewport is 800 by 600 CSS px. Root overflow, or body overflow
 when the root is visible on both axes, propagates to the viewport. The
