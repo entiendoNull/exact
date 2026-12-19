@@ -536,6 +536,7 @@ fn missing_native_features_prevent_reuse() {
     assert!(host.video);
     assert!(host.dialog_commands);
     assert!(host.textarea_selection);
+    assert!(!host.archive_plan.delivery_check);
     assert!(host.archive_plan.appkit_host);
     assert!(host.capabilities().contains("core.bound_path"));
     assert!(host.capabilities().contains("vector_metrics"));
