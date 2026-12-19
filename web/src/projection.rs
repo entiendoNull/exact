@@ -24,6 +24,9 @@ pub(crate) mod styles;
 mod styles_tests;
 pub(crate) use crate::sanitize::escape;
 
+// The form owns submission. Its input keeps the authored position in the parent layout.
+pub(crate) const SUBMIT_FORM_STYLE: &str = "display:contents";
+
 #[derive(Default)]
 pub(crate) struct Page {
     pub html: String,
@@ -1295,7 +1298,7 @@ fn emit_checked(
             attrs.push_str(" data-submit");
         }
         page.html.push_str(&format!(
-            "<form novalidate{}>",
+            "<form novalidate style=\"{SUBMIT_FORM_STYLE}\"{}>",
             if *live {
                 format!(" data-k=\"f{}\"", site.0)
             } else {
