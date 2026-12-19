@@ -25,12 +25,22 @@ fn only_content_sizing_selects_the_growing_editor() {
 fn markdown_menu_links_only_for_source_editors() {
     for (props, expected) in [
         ("", false),
-        (r#" markup="none""#, false),
-        (r#" markup="markdown""#, true),
-        (r#" markup=(styled ? "markdown" : "none")"#, true),
+        (r#" markup="none" bind=body"#, false),
+        (r#" markup="markdown" bind=body readonly=true"#, false),
+        (r#" markup="markdown" value="Preview""#, false),
+        (
+            " markup=\"markdown\" readonly=true\n      textarea bind=body aria-label=\"Plain\"",
+            false,
+        ),
+        (r#" markup="markdown" bind=body disabled=true"#, false),
+        (r#" markup="markdown" bind=body inert=true"#, false),
+        (r#" markup="markdown" bind=body"#, true),
+        (r#" markup="markdown" readonly=false"#, true),
+        (r#" markup="markdown" readonly=styled bind=body"#, true),
+        (r#" markup=(styled ? "markdown" : "none") bind=body"#, true),
     ] {
         let plan = contract::compile(&format!(
-            "component App\n  state styled = true\n  view\n    textarea aria-label=\"Body\"{props}\n"
+            "component App\n  state styled = true\n  state body = \"\"\n  view\n    column\n      textarea aria-label=\"Body\"{props}\n"
         ))
         .unwrap();
         let textarea = crate::selection::textarea(&plan);
@@ -46,8 +56,13 @@ fn markdown_menu_links_only_for_source_editors() {
                 format!("typealias MarkdownTextAreaBase = {base}\n@MainActor func installEditor");
             assert_eq!(hooks.contains(&alias), expected);
         }
-        let menu = sources.iter().any(|p| p.ends_with("MarkdownMenu.swift"));
-        assert_eq!(menu, expected);
+        for file in ["MarkdownMenu.swift", "MarkdownEdit.swift"] {
+            assert_eq!(
+                sources.iter().any(|p| p.ends_with(file)),
+                expected,
+                "{props}"
+            );
+        }
         assert_eq!(header.contains("exact_mac_markdown("), expected);
     }
 }

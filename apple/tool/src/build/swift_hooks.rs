@@ -1,6 +1,9 @@
 use std::fmt::Write;
+#[path = "background.rs"]
+pub(super) mod background;
 #[path = "control_hooks.rs"]
 mod control_hooks;
+pub use control_hooks::standalone_search_hooks;
 pub(super) use control_hooks::{link_markdown, markdown_source};
 #[path = "row_raster.rs"]
 mod row_raster;
@@ -28,7 +31,6 @@ func prepareDeliveryHost(_ view: SessionView) {
 func loadDeliveryPlan(_ view: SessionView) -> Data? {
   DeliveryHost.loadPlan(attachedTo: view)
 }
-func markDeliveryFirstPixel(_ view: SessionView) { DeliveryHost.attached(to: view)?.notifyFirstPixelAndScheduleHealth() }
 func closeDeliveryHost(_ view: SessionView) { DeliveryHost.detach(from: view) }
 ";
 
@@ -48,10 +50,32 @@ pub(super) fn account_delivery_hooks() -> String {
 /// Emit image-loader Swift hooks into `source` for test fixtures compiled without a session.
 pub fn emit_image_loader_hooks(source: &mut String) {
     SwiftHooks {
-        images: true,
+        image_data: true,
         ..Default::default()
     }
-    .emit(source);
+    .emit_image_loader(source);
+}
+
+impl SwiftHooks {
+    fn emit_image_loader(&self, out: &mut String) {
+        out.push_str(&super::image_data_swift(self.image_data));
+        out.push_str("extension SceneImageView {\n");
+        if self.image_acceptance {
+            out.push_str("  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) { (mountProbe as? ImageMountProbe)?.removed(self, cancelled: cancelled) }\n");
+            out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) { (mountProbe as? ImageMountProbe)?.requested(self, from: from, to: to, replacing: replacing) }\n");
+        } else {
+            out.push_str("  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) {}\n");
+            out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) {}\n");
+        }
+        if !self.colour_scopes {
+            out.push_str("  @inline(__always) func clearImageScopeTint() {}\n");
+        }
+        super::seed_patches::emit_release_image_stub(
+            out,
+            !self.development && self.image_accessibility_acceptance,
+        );
+        out.push_str("}\n");
+    }
 }
 
 /// C header declarations for the opt-in Tier-2 CoreText glyph renderer (`exact-apple-session --features tier2-text`).
@@ -69,9 +93,8 @@ const uint8_t *exact_session_stress_reflow(void *, float, float, float, uint32_t
 #[path = "gesture_hooks.rs"]
 mod gesture_hooks;
 pub(super) use exact_apple_stamp::gesture::needs_gesture_bridge;
-pub(super) use gesture_hooks::{
-    is_gesture_commit, plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER,
-};
+pub(crate) use gesture_hooks::is_gesture_commit;
+pub(super) use gesture_hooks::{plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER};
 
 impl SwiftHooks {
     pub(super) fn configure_window_hosts(
@@ -84,20 +107,14 @@ impl SwiftHooks {
         dynamic_core: bool,
     ) {
         self.window_host = navigation;
+        self.search_field =
+            self.field && (self.resident || dynamic_core || crate::selection::search_field(plan));
         self.keyboard_geometry = self.resident || crate::selection::keyboard_geometry(plan);
         self.in_app_abi = in_app_abi;
         self.in_app_styled = styled;
         self.route_split = !plan.route_splits.is_empty();
-        self.modal_sheets = navigation
-            && (self.resident
-                || dynamic_core
-                || plan.routes.iter().any(|r| {
-                    matches!(
-                        r.presentation,
-                        exact_plan::RoutePresentation::Sheet
-                            | exact_plan::RoutePresentation::ModalOnCompact
-                    )
-                }));
+        self.modal_sheets =
+            navigation && (self.resident || dynamic_core || crate::selection::route_sheets(plan));
         self.route_splits = window_hooks::route_split_specs(plan);
         self.route_detents = window_hooks::route_detent_specs(plan);
         self.window_split_acceptance = navigation && development && self.route_split;
@@ -186,6 +203,7 @@ pub(super) struct SwiftHooks {
     pub radio_segments: bool,
     pub field: bool,
     pub header_search: bool,
+    pub search_field: bool,
     pub padded_fields: bool,
     pub field_input: bool,
     pub field_keys: bool,
@@ -201,9 +219,11 @@ pub(super) struct SwiftHooks {
     pub images: bool,
     pub image_companion: bool,
     pub image_events: super::images::ImageEvents,
+    pub image_data: bool,
     pub image_edges: bool,
     pub symbol_paint: bool,
     pub video: bool,
+    pub audio: bool,
     pub native_views: bool,
     pub app_modules: bool,
     pub menu_interactions: bool,
@@ -215,11 +235,13 @@ pub(super) struct SwiftHooks {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub uses_transform: bool,
     pub scroll_edge: bool,
     pub refresh: bool,
     pub motion: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
+    pub app_fonts: Vec<String>,
     pub hover: bool,
     pub visual_effects: bool,
     pub snap: bool,
@@ -279,6 +301,8 @@ pub(super) struct SwiftHooks {
     pub delivery: DeliveryHooks,
     /// The sign-in hooks of an app whose manifest signs in, for its callback (`auth.rs`).
     pub auth: Option<String>,
+    /// Declared `BGTaskScheduler` tasks registered before any scene opens (`background.rs`).
+    pub background_tasks: Vec<exact_apple_stamp::plist::BackgroundTaskSpec>,
     pub gestures: bool,
     pub gesture_commits: bool,
     pub layout_pan: bool,
@@ -401,6 +425,10 @@ impl SwiftHooks {
             let _ = writeln!(out, "typealias GeometryScrollBase = {scroll}");
             out.push_str(include_str!("../../../swift/ScrollGeometry.swift"));
             scroll = "GeometryScroll";
+        }
+        if self.snap {
+            let _ = writeln!(out, "typealias SnapScrollBase = {scroll}");
+            scroll = "SnapScroll";
         }
         let _ = writeln!(out, "typealias ReportingScrollBase = {scroll}");
         if self.row_recycle && (self.owner.scroll_completion || universal) {
@@ -701,23 +729,7 @@ impl SwiftHooks {
                 }
             }
             if self.native_hints {
-                out.push_str(
-                    "  func applyTextInputHints(_ id: UInt32, _ input: TextInputView) -> Bool {\n\
-                     \x20   guard let snapshot, let r: ExactSceneFieldHints = snapshot.row(id, .fieldhints) else { return false }\n\
-                     \x20   let value = stringBytes { count in exact_snapshot_side_text(snapshot.raw, SceneTable.fieldhints.rawValue, UInt64(id), count) }\n\
-                     \x20   let colour = r.coloured != 0 ? packedControlColour(r.light, r.dark) : nil\n\
-                     \x20   input.textInputSetPlaceholder(value, colour: colour)\n\
-                     \x20   var keyboard = field_keyboard(r.keyboard)\n\
-                     \x20   var correction: UITextAutocorrectionType = r.correction_off != 0 ? .no : .default\n\
-                     \x20   if let field = input as? UITextField { searchKeyboardDefaults(field, &keyboard, &correction) }\n\
-                     \x20   return input.textInputApplyTraits(\n\
-                     \x20     field_capitalization(r.capitalization),\n\
-                     \x20     r.keyboard == 1 ? UIView(frame: .zero) : nil, keyboard,\n\
-                     \x20     field_returnkey(r.returnkey), fieldContent(r.content),\n\
-                     \x20     correction, r.spelling_off != 0 ? .no : .default,\n\
-                     \x20     r.secure != 0)\n\
-                     \x20 }\n",
-                );
+                out.push_str(control_hooks::TEXT_INPUT_HINTS);
             }
             if self.text_styles {
                 out.push_str(
@@ -1011,17 +1023,12 @@ impl SwiftHooks {
         if self.switch_control {
             out.push_str(&super::swift_link::switch_hooks(self.colour_scopes));
         }
-        if self.video {
+        if self.vectors {
             out.push_str(
-                "@MainActor @inline(__always) func videoViewType(_ view: SessionView) -> UIView.Type? { SceneVideoView.self }\n\
-                 @MainActor @inline(__always) func videoFace(_ view: SessionView, _ id: UInt32) { view.syncVideoFace(id) }\n\
-                 @MainActor @inline(__always) func clipVideoCornersHook(_ view: SessionView, _ id: UInt32, _ layer: CALayer?) { view.clipVideoCorners(id, layer) }\n\
-                 @MainActor @inline(__always) func isVideoViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneVideoView }\n\
-                 @MainActor @inline(__always) func retireVideo(_ view: SessionView, _ child: UIView, keepingDisplay: Bool) { view.retireVideoView(child, keepingDisplay: keepingDisplay) }\n\
-                 @MainActor @inline(__always) func disposeVideoViews(_ view: SessionView) { view.disposeAllVideoViews() }\n\
-                 @MainActor @inline(__always) func resetRecycledVideo(_ view: SessionView, _ child: UIView) { view.resetRecycledVideoView(child) }\n",
+                "@MainActor @inline(__always) func isVectorViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneVectorView }\n",
             );
         }
+        self.emit_media_hooks(out);
         if self.material {
             out.push_str(
                 "@MainActor @inline(__always) func materialFace(_ view: SessionView, _ id: UInt32) { view.syncMaterialFace(id) }\n\
@@ -1251,6 +1258,7 @@ impl SwiftHooks {
             }
         }
         out.push_str("}\n");
+        background::emit_hooks(out, &self.background_tasks);
         if self.has_acceptance() {
             out.push_str("extension SceneDelegate {\n");
             if self.scene_admission_acceptance || self.canvas_acceptance {
@@ -1278,11 +1286,7 @@ impl SwiftHooks {
                     "  @inline(__always) func allowsRetiredAlertHandler() -> Bool { false }\n",
                 );
             }
-            if self.dialog_access_fixture {
-                out.push_str("  func auditDialogDetached(_ host: SessionView) { auditDialogTree(\"detached\", host) }\n");
-                out.push_str("  func auditDialogInnerCover(_ content: SceneContent) { auditDialogTree(\"inner-cover\", content) }\n");
-                out.push_str("  func auditDialogFocus(_ phase: String, _ labels: [String]) { dialogAccessAudit(phase, labels) }\n");
-            } else {
+            if !self.dialog_access_fixture {
                 out.push_str(
                     "  @inline(__always) func auditDialogDetached(_ host: SessionView) {}\n",
                 );
@@ -1294,24 +1298,7 @@ impl SwiftHooks {
             out.push_str("}\n");
         }
         if self.images {
-            out.push_str("extension SceneImageView {\n");
-            if self.image_acceptance {
-                out.push_str("  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) { (mountProbe as? ImageMountProbe)?.removed(self, cancelled: cancelled) }\n");
-                out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) { (mountProbe as? ImageMountProbe)?.requested(self, from: from, to: to, replacing: replacing) }\n");
-            } else {
-                out.push_str(
-                    "  @inline(__always) func notifyImageMountRemoved(cancelled: Bool) {}\n",
-                );
-                out.push_str("  @inline(__always) func notifyImageMountRequested(from: CGSize, to: CGSize, replacing: Bool) {}\n");
-            }
-            if !self.colour_scopes {
-                out.push_str("  @inline(__always) func clearImageScopeTint() {}\n");
-            }
-            super::seed_patches::emit_release_image_stub(
-                out,
-                !self.development && self.image_accessibility_acceptance,
-            );
-            out.push_str("}\n");
+            self.emit_image_loader(out);
         }
         if self.clock {
             out.push_str("extension Wake {\n");
