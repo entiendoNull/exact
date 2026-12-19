@@ -37,6 +37,7 @@ const LINKS: exact_core_plan::Links = {
         layout: Some(exact_core_layout::driver_text_root),
         clipboard: None,
         style_column: None,
+        uikit_row_inset: None,
         run: None,
         styles: None,
         routes: None,
