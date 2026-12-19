@@ -827,14 +827,9 @@ fn unchanged_core_links_keep_cargos_input_timestamp() {
     assert_eq!(fs::read_to_string(path).unwrap(), "other");
 }
 
-fn registered_product(
-    plan: &exact_plan::Plan,
-    own: Own,
-    hints: bool,
-    admission: bool,
-    header: &mut String,
-) -> Selected {
+fn registered_product(plan: &exact_plan::Plan, own: Own, hints: bool, admission: bool) -> Selected {
     let mut product = Selected::of(&BuildAction::LinkOwn(own));
+    let (mut header, mut registry) = (String::new(), String::new());
     product
         .register(
             plan,
@@ -843,37 +838,15 @@ fn registered_product(
             false,
             hints,
             admission,
-            header,
-            &mut String::new(),
+            &mut header,
+            &mut registry,
         )
         .unwrap();
     product
 }
 
-#[test]
-fn markdown_menu_survives_core_registration() {
-    let plan = contract::compile(
-        "component App\n  state body = \"\"\n  view\n    textarea bind=body markup=\"markdown\" aria-label=\"Note\"\n",
-    ).unwrap();
-    for product in [Own::Core, Own::Tier2, Own::DynamicCore] {
-        let mut header = String::from("catalogue");
-        registered_product(&plan, product, true, false, &mut header);
-        swift_hooks::link_markdown(
-            swift_hooks::markdown_source(&plan, crate::selection::textarea(&plan), false),
-            &mut Vec::new(),
-            &mut header,
-        );
-        assert!(!header.contains("catalogue"));
-        for name in ["exact_mac_markdown(", "exact_mac_markdown_free("] {
-            assert_eq!(header.matches(name).count(), 1, "{name} in {header}");
-        }
-    }
-}
-
 fn registered_links(plan: &exact_plan::Plan, own: Own) -> String {
-    registered_product(plan, own, false, false, &mut String::new())
-        .links
-        .unwrap()
+    registered_product(plan, own, false, false).links.unwrap()
 }
 
 #[test]
@@ -921,7 +894,7 @@ fn ios_hello_links_are_byte_identical_without_semantic_colours() {
 }
 
 fn native_archive_args(app: &exact_plan::Plan, hints: bool) -> Vec<String> {
-    let own = registered_product(app, Own::Core, hints, true, &mut String::new());
+    let own = registered_product(app, Own::Core, hints, true);
     let plan = own.ios_plan(false, ("rust-native", "aarch64-apple-ios", "session"), true);
     core_archive_recipe("out", &plan, Some("links.rs")).unwrap()
 }
@@ -1074,7 +1047,7 @@ component App:
         let ordinary = SessionArchive::for_plan(app, false);
         assert_eq!(ordinary.is_some(), selected);
         assert_eq!(ordinary.is_some_and(|archive| archive.wall_clock), selected);
-        let own = registered_product(app, Own::Core, false, false, &mut String::new());
+        let own = registered_product(app, Own::Core, false, false);
         let shared = Selected::of(&BuildAction::Link);
         for (product, archive, worker, entry) in [
             (&own, None, false, "exact_session_"),
@@ -1447,7 +1420,7 @@ fn standalone_uikit_links_root_settings_only_for_persisted_slots() {
             "component App\n  state size = 12{marker}\n  view\n    text `Size ${{size}}`\n"
         ))
         .unwrap();
-        let own = registered_product(&plan, Own::Core, false, false, &mut String::new());
+        let own = registered_product(&plan, Own::Core, false, false);
         let archive = own.ios_plan(false, ("rust", "aarch64-apple-ios", "session"), false);
         let args = core_archive_recipe("out", &archive, Some("links.rs")).unwrap();
         assert_eq!(
@@ -1491,6 +1464,32 @@ fn inline_control_geometry_is_selected_only_for_interactive_paragraphs() {
                     "{name} for {body}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn only_macos_release_archives_merge_functions_and_tails() {
+    let own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+    for (target, development, debug_info, merge) in [
+        ("aarch64-apple-darwin", false, true, true),
+        ("aarch64-apple-darwin", false, false, true),
+        ("aarch64-apple-darwin", true, false, false),
+        ("aarch64-apple-ios", false, false, false),
+    ] {
+        let mut plan = own.ios_plan(development, ("rust-native", target, "inputs"), true);
+        plan.appkit_host = target.ends_with("-darwin");
+        plan.debug_info = debug_info;
+        let args = core_archive_recipe("out", &plan, Some("links.rs")).unwrap();
+        for flag in [
+            "-Cpasses=mergefunc",
+            "-Cllvm-args=-mergefunc-use-aliases",
+            "-Cllvm-args=-tail-merge-size=2",
+        ] {
+            let found = args.iter().any(|arg| {
+                arg.starts_with("build.rustflags=") && arg.contains(&format!("'{flag}'"))
+            });
+            assert_eq!(found, merge, "{flag} in {args:?}");
         }
     }
 }

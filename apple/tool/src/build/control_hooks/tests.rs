@@ -22,6 +22,10 @@ fn markdown_menu_links_only_for_source_editors() {
         (r#" markup="none" bind=body"#, false),
         (r#" markup="markdown" bind=body readonly=true"#, false),
         (r#" markup="markdown" value="Preview""#, false),
+        (
+            " markup=\"markdown\" readonly=true\n    textarea bind=body aria-label=\"Plain\"",
+            false,
+        ),
         (r#" markup="markdown" bind=body disabled=true"#, false),
         (r#" markup="markdown" bind=body inert=true"#, false),
         (r#" markup="markdown" bind=body"#, true),
@@ -47,5 +51,41 @@ fn markdown_menu_links_only_for_source_editors() {
             );
         }
         assert_eq!(header.contains("exact_mac_markdown("), expected);
+    }
+}
+
+#[test]
+fn markdown_menu_survives_core_registration() {
+    use crate::build::{
+        core_product::{Own, Selected},
+        BuildAction,
+    };
+
+    let plan = contract::compile(
+        "component App\n  state body = \"\"\n  view\n    textarea bind=body markup=\"markdown\" aria-label=\"Note\"\n",
+    ).unwrap();
+    for product in [Own::Core, Own::Tier2, Own::DynamicCore] {
+        let mut header = String::from("catalogue");
+        Selected::of(&BuildAction::LinkOwn(product))
+            .register(
+                &plan,
+                None,
+                false,
+                false,
+                true,
+                false,
+                &mut header,
+                &mut String::new(),
+            )
+            .unwrap();
+        link_markdown(
+            markdown_source(&plan, crate::selection::textarea(&plan), false),
+            &mut Vec::new(),
+            &mut header,
+        );
+        assert!(!header.contains("catalogue"));
+        for name in ["exact_mac_markdown(", "exact_mac_markdown_free("] {
+            assert_eq!(header.matches(name).count(), 1, "{name} in {header}");
+        }
     }
 }
