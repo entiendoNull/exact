@@ -104,8 +104,20 @@ impl Producer {
         if !self.based() {
             return Err("publish_delta needs an acknowledged base with nothing in flight".into());
         }
-        if items.is_empty() && removals.is_empty() && !rows.has_published_rows() {
-            return Ok(None);
+        if items.is_empty() && removals.is_empty() {
+            struct AnySide<'a>(&'a Sides, bool);
+            impl Visit for AnySide<'_> {
+                fn side<S: Side>(&mut self) {
+                    if !self.1 && !S::of(self.0).is_empty() {
+                        self.1 = true;
+                    }
+                }
+            }
+            let mut any = AnySide(rows, false);
+            each_side(&mut any);
+            if !any.1 {
+                return Ok(None);
+            }
         }
         let base = self.acknowledged.as_ref().map_or(0, |(r, _)| *r);
         let revision = (self.revision.checked_add(1))
@@ -354,7 +366,7 @@ impl Revision {
     #[doc(hidden)]
     pub fn compared(header: Header, last: &Tables, tables: &Tables) -> Refused<Option<Self>> {
         if cfg!(exact_text_root) {
-            // A viewport change can move or resize the leaf. Its identity and literal are fixed.
+            // Only the frame can change after publishing a literal leaf.
             return (last.items != tables.items)
                 .then(|| encode_nodes_only(header, &tables.roots, tables.items.iter(), Vec::new()))
                 .transpose();
@@ -391,7 +403,7 @@ impl Revision {
             revision: &mut rev,
             result: Ok(()),
         };
-        published_sides(&mut diff);
+        each_side(&mut diff);
         diff.result?;
         if same_tree {
             if rev.header.tables == 0 {

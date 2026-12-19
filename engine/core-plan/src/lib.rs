@@ -223,9 +223,20 @@ pub struct Decoder {
     paged: bool,
 }
 
+/// The fixed catalogue accepts only type and font stack metadata, the leaf and its literal binding.
+pub const TEXT_ROOT_TABLES: u128 = (1 << exact_plan::table_id::TYPES)
+    | (1 << exact_plan::table_id::STACKS)
+    | (1 << exact_plan::table_id::STACK_MEMBERS)
+    | (1 << exact_plan::table_id::NODES)
+    | (1 << exact_plan::table_id::BINDINGS);
+
 impl Decoder {
     const fn tables(properties: u32) -> u128 {
-        let mut mask = exact_plan::table_id::BASE_MASK;
+        let mut mask = if cfg!(exact_text_root) {
+            TEXT_ROOT_TABLES
+        } else {
+            exact_plan::table_id::BASE_MASK
+        };
         if properties & DECODE_COMPONENTS != 0 {
             mask |= exact_plan::table_id::COMPONENT_MASK | exact_plan::table_id::FRAMES_MASK;
         }

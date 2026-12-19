@@ -583,7 +583,8 @@ impl<const SELECT: u32> PublicationState<SELECT> {
         if self.sites.snap || self.sites.reorder {
             return false;
         }
-        allowed && !self.status.recovering()
+        // A one-node projection already visits only the affected leaf.
+        !cfg!(exact_text_root) && allowed && !self.status.recovering()
     }
 
     // Every routed product keeps the published node-to-visit index. The

@@ -150,16 +150,23 @@ fn fixed_text_release_omits_unused_engine_links() -> Result<()> {
     check_collection_window("hello", &product, &map)?;
     for name in ledger::live_symbols(&map)? {
         let name = String::from_utf8_lossy(name);
-        let tree_edit = ["splice_batches", "coalesce_splices_batches", "remove_gone"]
-            .iter()
-            .any(|symbol| name.contains(symbol));
+        let unused = [
+            "splice_batches",
+            "coalesce_splices_batches",
+            "remove_gone",
+            "apply_text_transform",
+            "resolve_tokens",
+        ]
+        .iter()
+        .any(|symbol| name.contains(symbol));
         let placed = name.contains("producer") && name.contains("Placed");
+        let staged = name.contains("publication") && name.contains("Staged");
         let all_tables = name.contains("each_side")
-            && ["Feed", "DiffEncode", "AnySide"]
+            && ["Feed", "DiffEncode", "publisher"]
                 .iter()
                 .any(|visitor| name.contains(visitor));
         assert!(
-            !(tree_edit || placed || all_tables),
+            !(unused || placed || staged || all_tables),
             "fixed text retained {name}"
         );
     }

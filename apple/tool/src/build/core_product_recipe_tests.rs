@@ -58,11 +58,24 @@ pub(super) fn recipe_with_options(
 
 #[test]
 fn only_a_fixed_literal_uses_the_text_session() {
+    use exact_core_plan::TEXT_ROOT_TABLES;
+    use exact_plan::{table_id, Plan, PlanError};
     let literal = contract::compile("component App:\n  view:\n    text \"Other text\"\n").unwrap();
+    assert!(Plan::decode_admitted::<TEXT_ROOT_TABLES>(&literal.encode()).is_ok());
+    let mut extra = literal.clone();
+    extra.add_hatch("badge", Plan::hatch_platform_bit("web"));
+    assert!(matches!(
+        Plan::decode_admitted::<TEXT_ROOT_TABLES>(&extra.encode()),
+        Err(PlanError::UnadmittedTable {
+            id: table_id::HATCHES,
+            ..
+        })
+    ));
     let boxes = contract::compile("component App:\n  view:\n    box:\n      text \"Other text\"\n")
         .unwrap();
     for (plan, development, updates, expected) in [
         (&literal, false, false, "session"),
+        (&extra, false, false, "transport"),
         (&literal, true, false, "transport"),
         (&literal, false, true, "transport"),
         (&boxes, false, false, "transport"),

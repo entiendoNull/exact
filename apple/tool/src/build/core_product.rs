@@ -392,10 +392,7 @@ impl Selected {
             && !self.packages.selected()
             && !self.delivery_check
             && exact_core_plan::plain_text_root(plan)
-            && !exact_core_plan::needs_data(plan)
-            && !plan.uses_components_format()
-            && !plan.root_settings_required()
-            && plan.theme.is_empty();
+            && plan.populated_tables_mask() & !exact_core_plan::TEXT_ROOT_TABLES == 0;
         if self.text_root {
             "session"
         } else {

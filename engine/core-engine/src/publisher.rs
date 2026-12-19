@@ -8,9 +8,8 @@
 use crate::no_std_prelude::*;
 use alloc::collections::BTreeMap;
 use core::cell::{Ref, RefCell};
-use exact_scene::{
-    encode_iter, Entry, Header, Item, Node, Removal, Revision, Side, Sides, Snapshot, Table, Tables,
-};
+use exact_scene::{each_side, Header, Item, Removal, Revision, Side, Sides, Snapshot, Table};
+use exact_scene::{encode_iter, Entry, Node, Tables, Visit};
 
 /// Deltas published and not yet applied to the shown snapshot, at most.
 const BEHIND: usize = 64;
@@ -308,10 +307,9 @@ impl Publisher {
         if !self.based() {
             return Err("a change needs an acknowledged base; publish whole".into());
         }
-        if change.items.is_empty()
-            && change.removals.is_empty()
-            && !change.rows.has_published_rows()
-        {
+        let mut rows = 0;
+        each_side(&mut Count(&change.rows, &mut rows));
+        if change.items.is_empty() && rows == 0 && change.removals.is_empty() {
             return Ok(None);
         }
         #[cfg(test)]
@@ -485,6 +483,13 @@ fn shown_part(r: &Revision) -> Revision {
     }
     part.header.tables &= 1 << node | 1 << entry;
     part
+}
+
+struct Count<'a>(&'a Sides, &'a mut usize);
+impl Visit for Count<'_> {
+    fn side<R: Side>(&mut self) {
+        *self.1 += R::of(self.0).len();
+    }
 }
 
 #[cfg(test)]
