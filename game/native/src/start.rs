@@ -145,14 +145,10 @@ impl<G: Game> Start<G> {
         Ok(self.store(default_store(application)?))
     }
 
-    /// Stops the start when this build cannot open the stored blob, and leaves the
-    /// blob as it is, so the build that wrote it opens it again. The entry that
-    /// uses the start (`run`, `held::run`) reports the reason, and a held
-    /// `--load FILE` does not get past a refused blob. A start without this
-    /// discards such a blob, the world and the settings together, and starts a new
-    /// world; that start is also the only reset. Every blob this build cannot open
-    /// is refused alike, one of another game identity, one of a newer format and a
-    /// damaged one. It has an effect only with `store` or `store_default`.
+    /// Stops launch if this build cannot restore the save in [`Self::store`] or
+    /// [`Self::store_default`]. The host reports the cause and leaves the world
+    /// and settings in place, even when a held run requests `--load FILE`.
+    /// By default the host discards a refused save and starts a new world.
     pub fn stop_on_refused_save(self) -> Self {
         Start {
             stops_on_refused_save: true,
@@ -224,7 +220,13 @@ impl<G: Game> Start<G> {
         let mut store = DirectoryStore::open(directory).map_err(|e| e.to_string())?;
         let (bindings, refusal) = match store.get(SAVE).map_err(|e| e.to_string())? {
             Some(blob) => match (|| {
-                let (save, settings) = held::kept_parts(&blob)?;
+                let (save, settings) = held::kept_parts(&blob).map_err(|error| {
+                    if self.stops_on_refused_save {
+                        format!("E0743: {error}")
+                    } else {
+                        format!("E0743: stored data is malformed ({error}); fix: reset it and keep a new save")
+                    }
+                })?;
                 let settings = exact_game_session::PlayerSettings::decode(settings)?;
                 let bindings = settings.bindings().cloned();
                 if !save.is_empty() {
@@ -234,21 +236,16 @@ impl<G: Game> Start<G> {
                 Ok::<_, String>(bindings)
             })() {
                 Ok(bindings) => (bindings, None),
-                Err(error) => {
-                    let coded = error.as_bytes().get(0..5).is_some_and(|code| {
-                        code[0] == b'E' && code[1..].iter().all(u8::is_ascii_digit)
-                    });
-                    let reason = if coded {
-                        error
-                    } else {
-                        format!("E0743: stored data is malformed ({error}); fix: reset it and keep a new save")
-                    };
-                    if self.stops_on_refused_save {
-                        let what = reason
-                            .rsplit_once("; fix: ")
-                            .map_or(&*reason, |(what, _)| what);
-                        return Err(format!("{what}; the stored save is kept; fix: open it with a build that reads it, or start without Start::stop_on_refused_save to discard it with its settings"));
-                    }
+                Err(reason) if self.stops_on_refused_save => {
+                    let cause = reason
+                        .rsplit_once("; fix: ")
+                        .map_or(reason.as_str(), |(why, _)| why);
+                    return Err(format!(
+                        "{cause}; the stored save is kept; fix: open it with a build that reads it, or \
+                         start without Start::stop_on_refused_save to discard it with its settings"
+                    ));
+                }
+                Err(reason) => {
                     store.drop(SAVE).map_err(|e| e.to_string())?;
                     *session = self.session(None)?;
                     (defaults, Some(reason))
