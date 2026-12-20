@@ -39,7 +39,7 @@ fn timing_takes_only_device_events_in_script_order() {
             (1, crate::Event::Key("KeyD".into(), false))
         ]
     );
-    for step in ["draw 0.5", "size 12x12 2", "args 00"] {
+    for step in ["draw 0.5", "size 12x12 2", "args 00", "held key KeyD"] {
         let why = events(&format!("6 {step}")).unwrap_err();
         assert!(why.contains("tick 6") && why.contains("--held"), "{why}");
     }
