@@ -601,11 +601,8 @@ fn paint_text(
         let mut cx = rect.x + x_off;
         let mut glyphs = glyphs(start, row).peekable();
         while let Some(glyph) = glyphs.next() {
-            if ellipsis
-                && no_wrap
-                && cx + glyph.cols as i32 >= rect.x + rect.w
-                && glyphs.peek().is_some()
-            {
+            let over = cx + glyph.cols as i32 - (rect.x + rect.w);
+            if ellipsis && no_wrap && (over > 0 || over == 0 && glyphs.peek().is_some()) {
                 out.grid.put(cx, cy, "…", 1, base_style, clip);
                 break;
             }

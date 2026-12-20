@@ -738,6 +738,32 @@ fn extending_a_grapheme_in_the_middle_keeps_the_next_edit_before_the_suffix() {
 }
 
 #[test]
+fn an_ellipsis_replaces_a_wide_last_glyph_that_does_not_fit() {
+    for (value, shown) in [
+        ("abcd", "abcd"),
+        ("ab界", "ab界"),
+        ("abcde", "abc…"),
+        ("abc界", "abc…"),
+    ] {
+        let src = format!(
+            r#"
+component App
+  view
+    column width="100%" height="100%"
+      text "{value}" width="4ch" white-space="nowrap" text-overflow="ellipsis"
+"#
+        );
+        let host = Host::boot(compile_terminal(&src), "/", (), (), Mode::Fullscreen, 8, 2).unwrap();
+        let screen = host.stage_frame().grid.text();
+        assert_eq!(
+            screen.lines().next(),
+            Some(shown),
+            "{value} in four columns"
+        );
+    }
+}
+
+#[test]
 fn split_bracketed_paste_treats_crlf_as_one_line_break() {
     let mut decoder = exact_terminal::Decoder::new();
     assert!(decoder.feed(b"\x1b[200~abc\r").is_empty());
