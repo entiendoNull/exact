@@ -81,7 +81,7 @@ extension ExactModuleContext {
     else {
       throw ModuleCallError.declaredRefusal(reason: "Missing authorization response")
     }
-    guard result.fragment == nil else {
+    guard result.percentEncodedFragment == nil else {
       throw ModuleCallError.declaredRefusal(reason: "CallbackFragment")
     }
     let states = (result.queryItems ?? []).filter { $0.name == "state" }

@@ -15,7 +15,7 @@ struct AuthorizationResponse {
         _ = try check(reply, callback)
         fatalError("accepted an invalid reply")
       } catch ModuleCallError.declaredRefusal(let actual) {
-        precondition(actual == reason, "expected \(reason)")
+        precondition(actual == reason, "expected \(reason), got \(actual)")
       }
     }
 
@@ -37,5 +37,6 @@ struct AuthorizationResponse {
     try reject(address + query + "#sample", "CallbackFragment")
     try reject(address + "#state=fixture&code=sample", "CallbackFragment")
     try reject(address + query + "#", "CallbackFragment")
+    try reject(address + query + "#%FF", "CallbackFragment")
   }
 }
