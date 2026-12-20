@@ -7,7 +7,7 @@ use crate::{report, spawn_by, Command, Display, Gpu, Options, Seed};
 use exact_game_core::{Game, PointerPhase as Phase};
 use exact_game_input::PointerButton;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -255,6 +255,52 @@ fn window_close<W, B>(event: &On, side: Option<&mut Side<W, B>>) -> Option<bool>
     matches!(event, On::CloseRequested | On::Destroyed).then(|| side.is_none_or(Side::close))
 }
 
+/// How long an application quit waits for the world to end.
+const QUIT_WAIT: Duration = Duration::from_secs(10);
+
+/// Ends the world for a quit that ends the process when the caller returns:
+/// asks the world to close, unless its window already did, and waits at most
+/// `wait` for `last`, which the world's thread sends as it ends: true when it
+/// closed, and so wrote its store, false when it stopped and said why. A
+/// refusal is the run's failure; an empty one has been shown already.
+fn quit<W, B>(side: &mut Side<W, B>, last: &Receiver<bool>, wait: Duration) -> Result<(), String> {
+    if !side.state.1 {
+        side.close();
+    }
+    match last.recv_timeout(wait) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(String::new()),
+        Err(RecvTimeoutError::Timeout) => Err(format!(
+            "the world did not close within {} s of the quit, so its store was not written; fix: close the window, which waits for the world",
+            wait.as_secs_f64()
+        )),
+        Err(RecvTimeoutError::Disconnected) => Err(
+            "the world's thread ended without a last note, so its store may not have been written"
+                .into(),
+        ),
+    }
+}
+
+/// What the world's thread tells: each note goes to the loop by `send`, a
+/// refused start is marked, and the last note says on `end` how the world
+/// ended, for `quit`.
+fn telling(
+    refused: Arc<AtomicBool>,
+    end: Sender<bool>,
+    send: impl Fn(Note) + Send + 'static,
+) -> impl Fn(crate::Told) + Send + 'static {
+    move |told| {
+        let note = told.unwrap_or_else(|refusal| {
+            refused.store(true, Ordering::SeqCst);
+            Note::Stopped(refusal)
+        });
+        if matches!(note, Note::Closed(_) | Note::Stopped(_)) {
+            let _ = end.send(matches!(note, Note::Closed(_)));
+        }
+        send(note)
+    }
+}
+
 impl<W, B> Drop for Side<W, B> {
     fn drop(&mut self) {
         let _ = self.events.send(Event::Close);
@@ -402,6 +448,8 @@ struct App<E: Executor, G: Game> {
     /// The world's start was refused: its world never ran.
     refused: Arc<AtomicBool>,
     side: Option<Side<Arc<Window>, Surface<E>>>,
+    /// Where the world's thread says how it ended, for `quit`.
+    last: Option<Receiver<bool>>,
     /// The cursor and scale last delivered to the world.
     at: ([f64; 2], f64),
     monitor: MonitorState<MonitorHandle>,
@@ -428,6 +476,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
             early,
             refused: Arc::default(),
             side: None,
+            last: None,
             capture: Default::default(),
             paused_for_pointer: false,
             at: ([0.0; 2], 1.0),
@@ -485,14 +534,9 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
                 })
             }
         };
-        let refused = self.refused.clone();
-        let tell = move |told: crate::Told| {
-            let note = told.unwrap_or_else(|refusal| {
-                refused.store(true, Ordering::SeqCst);
-                Note::Stopped(refusal)
-            });
-            drop(tell.send_event(note))
-        };
+        let (end, last) = mpsc::channel();
+        let send = move |note| drop(tell.send_event(note));
+        let tell = telling(self.refused.clone(), end, send);
         let wake = Some(Wake::new(&events));
         let surface_wake = self.overlay.is_some().then(|| {
             let proxy = self.proxy.clone();
@@ -525,6 +569,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
             overlay.resize(points, scale);
         }
         self.side = Some(Side::new(events, Some(world), surfaces, window));
+        self.last = Some(last);
         self.at.1 = scale;
         self.follow_monitor(true);
         if let Some(seconds) = self.command.seconds {
@@ -749,6 +794,23 @@ impl<E: Executor, G: Game<Args: Send>> ApplicationHandler<Note> for App<E, G> {
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {
         self.follow_monitor(false);
     }
+
+    /// After an exit the app asked for, `run_app` returns and `finish` joins the
+    /// world. An AppKit quit (`terminate:`, from the menu or another process)
+    /// closes the windows, calls this from `applicationWillTerminate:`, and ends
+    /// the process with status 0 when it returns, so the world is awaited here.
+    fn exiting(&mut self, el: &ActiveEventLoop) {
+        if !cfg!(target_os = "macos") || el.exiting() {
+            return;
+        }
+        let (Some(side), Some(last)) = (self.side.as_mut(), self.last.as_ref()) else {
+            return;
+        };
+        if let Err(error) = quit(side, last, QUIT_WAIT) {
+            let _ = crate::ended(Err(error));
+            std::process::exit(1);
+        }
+    }
 }
 
 /// A window's display, or why none was made.
@@ -789,5 +851,7 @@ pub(crate) fn main_with_overlay<E: Executor, G: Game<Args: Send>>(
 #[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "wgpu"))]
 pub(crate) mod both;
 
+#[cfg(test)]
+mod quit_tests;
 #[cfg(test)]
 mod tests;
