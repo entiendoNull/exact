@@ -115,7 +115,6 @@ seeds! {
     InputDropped, MailboxUnpaced, AcquireLossStops, StaleAcquire, RestsOwed, QueueAlways,
     HeldMakesTwice, UnstatedTakesInput, PadsNotWritten, DecodesItself, DigestUnchecked, ShowsArriving,
     DrawsArriving, LayersNotReplayed, LoadsBare, OpensAtCopy, RebuildLeavesGateOpen,
-    HeldLinesIgnored, HeldLinesPhysical,
 }
 
 /// What a game gives the host: its title, its start, its bindings and its view's

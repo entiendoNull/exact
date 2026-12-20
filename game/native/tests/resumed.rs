@@ -1,12 +1,12 @@
-//! A held run that loads a save continues a script's controls with no press: the
-//! script's `held` lines state the keys, buttons and pads down at the load. Each
-//! `seeded_` test is a failure a check refuses.
+//! Split a scripted run at a save and compare it with an uninterrupted run.
+//! The seeded scripts omit a held key or replace a hold with a new press.
 mod common;
 
 use common::*;
 use exact_game_core::{Game, Player};
-use exact_game_native::{held, Options, Seed};
+use exact_game_native::{held, Options};
 use exact_game_session::{GamepadAxis, GamepadButton, Held, PointerButton};
+use std::path::{Path, PathBuf};
 
 type Check = Result<(), String>;
 
@@ -18,7 +18,6 @@ macro_rules! ensure {
     };
 }
 
-#[cfg(debug_assertions)]
 fn refused(check: Check, why: &str) {
     let error = check.expect_err("the seeded failure was not refused");
     assert!(error.contains(why), "refused for another reason: {error}");
@@ -46,28 +45,34 @@ struct Run<'a, G: Game = Drift> {
     options: Options<G>,
     script: &'a str,
     ticks: u64,
-    load: Option<std::path::PathBuf>,
-    seed: Option<Seed>,
+    load: Option<&'a Path>,
 }
 
 impl<G: Game> Run<'_, G> {
     fn hash(&self) -> Result<u64, String> {
-        self.go(false).map(|(hash, _)| hash)
+        self.go(None)
     }
 
-    fn go(&self, save: bool) -> Result<(u64, std::path::PathBuf), String> {
-        let (input, path) = (scratch("r.txt"), scratch("r.save"));
+    fn save(&self) -> Result<PathBuf, String> {
+        let path = scratch("r.save");
+        self.go(Some(path.clone()))?;
+        Ok(path)
+    }
+
+    fn go(&self, save: Option<PathBuf>) -> Result<u64, String> {
+        let input = scratch("r.txt");
         std::fs::write(&input, self.script).unwrap();
         let command = exact_game_native::Command {
             input: Some(input),
-            save: save.then(|| path.clone()),
-            load: self.load.clone(),
-            seed: self.seed,
+            save,
+            load: self.load.map(Path::to_owned),
             ..held(self.ticks)
         };
         let (mut world, drawn) = held::run(&self.options, &command)?;
-        held::write(&command, &mut world, &drawn)?;
-        Ok((drawn.hash, path))
+        if command.save.is_some() {
+            held::write(&command, &mut world, &drawn)?;
+        }
+        Ok(drawn.hash)
     }
 }
 
@@ -77,30 +82,24 @@ fn run(script: &str, ticks: u64) -> Run<'_> {
         script,
         ticks,
         load: None,
-        seed: None,
     }
 }
 
 const CUT: u64 = 30;
 const END: u64 = 60;
 
-/// The hash at `END` of `before` run to `CUT` and saved, then loaded by a run of
-/// `after`.
-fn resumed(before: &str, after: &str, seed: Option<Seed>) -> Result<u64, String> {
-    let (_, save) = run(before, CUT).go(true)?;
+fn resumed(before: &str, after: &str) -> Result<u64, String> {
+    let save = run(before, CUT).save()?;
     Run {
-        load: Some(save),
-        seed,
+        load: Some(&save),
         ..run(after, END - CUT)
     }
     .hash()
 }
 
-/// `before` to the cut and `after` from the load hash as `before` and `rest`
-/// unbroken; `after` is `rest` under its held lines.
-fn continues(before: &str, held: &str, rest: &str, seed: Option<Seed>) -> Check {
+fn continues(before: &str, held: &str, rest: &str) -> Check {
     let unbroken = run(&format!("{before}{rest}"), END).hash()?;
-    let resumed = resumed(before, &format!("{held}{rest}"), seed)?;
+    let resumed = resumed(before, &format!("{held}{rest}"))?;
     ensure!(
         resumed == unbroken,
         "after {before:?} and a load with {held:?}, tick {END} hashes {resumed:016x}; a run that never stopped hashes {unbroken:016x}"
@@ -108,22 +107,18 @@ fn continues(before: &str, held: &str, rest: &str, seed: Option<Seed>) -> Check 
     Ok(())
 }
 
-fn key_held_to_the_end(seed: Option<Seed>) -> Check {
-    continues("5 key KeyD down\n", "30 held key KeyD\n", "", seed)
+fn key_held_to_the_end(initial: &str) -> Check {
+    continues("5 key KeyD down\n", initial, "")
 }
 
 #[test]
 fn a_key_held_across_a_load_continues_as_an_unbroken_run() {
-    key_held_to_the_end(None).unwrap();
+    key_held_to_the_end("30 held key KeyD\n").unwrap();
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn seeded_a_run_that_ignores_its_held_lines_is_refused() {
-    refused(
-        key_held_to_the_end(Some(Seed::HeldLinesIgnored)),
-        "never stopped",
-    );
+    refused(key_held_to_the_end(""), "never stopped");
 }
 
 #[test]
@@ -133,7 +128,7 @@ fn a_load_with_no_held_lines_releases_what_the_save_holds() {
         .unwrap();
     let held = run("5 key KeyD down\n", END).hash().unwrap();
     assert_ne!(released, held, "the hold changes nothing");
-    assert_eq!(resumed("5 key KeyD down\n", "", None).unwrap(), released);
+    assert_eq!(resumed("5 key KeyD down\n", "").unwrap(), released);
 }
 
 #[test]
@@ -144,7 +139,7 @@ fn a_held_key_released_on_the_first_resumed_tick_is_released_once() {
             format!("30 held key {key}\n"),
             format!("30 key {key} up\n40 key {key} down\n"),
         );
-        continues(&before, &held, &rest, None).unwrap();
+        continues(&before, &held, &rest).unwrap();
     }
 }
 
@@ -153,19 +148,19 @@ fn two_keys_of_one_action_held_at_the_load_release_as_they_did() {
     let before = "5 key KeyD down\n10 key ArrowRight down\n";
     let held = "30 held key KeyD\n30 held key ArrowRight\n";
     let rest = "35 key KeyD up\n45 key ArrowRight up\n";
-    continues(before, held, rest, None).unwrap();
+    continues(before, held, rest).unwrap();
     // The release of a key no line lists is ignored, so the first release ends the hold.
-    let listed = resumed(before, &format!("30 held key KeyD\n{rest}"), None).unwrap();
+    let listed = resumed(before, &format!("30 held key KeyD\n{rest}")).unwrap();
     let early = format!("{before}35 key KeyD up\n35 key ArrowRight up\n");
     assert_eq!(listed, run(&early, END).hash().unwrap());
 }
 
 #[test]
-fn a_press_on_the_tick_before_the_load_is_not_pressed_again() {
-    for key in ["Space", "KeyD"] {
-        let before = format!("29 key {key} down\n");
+fn a_press_just_applied_or_still_queued_at_the_load_is_not_pressed_again() {
+    for (tick, key) in [(29, "Space"), (29, "KeyD"), (30, "KeyD")] {
+        let before = format!("{tick} key {key} down\n");
         let held = format!("30 held key {key}\n");
-        continues(&before, &held, &format!("50 key {key} up\n"), None).unwrap();
+        continues(&before, &held, &format!("50 key {key} up\n")).unwrap();
     }
 }
 
@@ -173,7 +168,7 @@ fn a_press_on_the_tick_before_the_load_is_not_pressed_again() {
 fn a_held_mouse_button_and_an_unbound_key_continue() {
     let before = "5 button MouseLeft down\n6 key KeyQ down\n";
     let held = "30 held button MouseLeft\n30 held key KeyQ\n";
-    continues(before, held, "40 button MouseLeft up\n", None).unwrap();
+    continues(before, held, "40 button MouseLeft up\n").unwrap();
 }
 
 #[test]
@@ -182,86 +177,75 @@ fn a_pad_joined_with_a_button_and_an_axis_held_continues() {
         "2 pad 0 joined 0\n5 pad 0 button GamepadSouth down\n6 pad 0 axis GamepadLeftX 0.75\n";
     let held = "30 held pad 0 joined 0\n30 held pad 0 button GamepadSouth\n30 held pad 0 axis GamepadLeftX 0.75\n";
     let rest = "40 pad 0 button GamepadSouth up\n41 pad 0 button GamepadSouth down\n45 pad 0 axis GamepadLeftX 0\n50 pad 0 left\n";
-    continues(before, held, rest, None).unwrap();
+    continues(before, held, rest).unwrap();
     // A pad the script does not join again is not there to press.
-    let why = resumed(before, "41 pad 0 button GamepadSouth down\n", None).unwrap_err();
+    let why = resumed(before, "41 pad 0 button GamepadSouth down\n").unwrap_err();
     assert!(why.contains("gamepad 0 is not joined"), "{why}");
 }
 
-/// Lantern Field, whose keeper a stick moves too, reads the axis each tick.
+fn field<'a>(
+    script: &'a str,
+    ticks: u64,
+    load: Option<&'a Path>,
+) -> Run<'a, exact_game_lantern_field::LanternField> {
+    let mut options = lantern();
+    let axis = exact_game_input::AxisConfig::new(0.0, 1.0).unwrap();
+    options
+        .bindings
+        .as_mut()
+        .unwrap()
+        .bind_axis(Player(0), "move", "GamepadLeftStick", axis)
+        .unwrap();
+    Run {
+        options,
+        script,
+        ticks,
+        load,
+    }
+}
+
+/// Lantern Field reads the movement axis each tick.
 #[test]
 fn a_held_axis_keeps_its_value_and_a_line_with_another_value_replaces_it() {
-    let lantern = |script: &str, ticks, load: Option<&std::path::PathBuf>| {
-        let mut options = lantern();
-        let axis = exact_game_input::AxisConfig::new(0.0, 1.0).unwrap();
-        let bindings = options.bindings.as_mut().unwrap();
-        bindings
-            .bind_axis(Player(0), "move", "GamepadLeftStick", axis)
-            .unwrap();
-        let run = Run {
-            options,
-            script,
-            ticks,
-            load: load.cloned(),
-            seed: None,
-        };
-        run.go(load.is_none()).unwrap()
-    };
     let before = "2 pad 0 joined 0\n6 pad 0 axis GamepadLeftX 0.75\n";
-    let (unbroken, _) = lantern(before, END, None);
-    let (_, save) = lantern(before, CUT, None);
-    let resumed = |held: &str| lantern(held, END - CUT, Some(&save)).0;
+    let unbroken = field(before, END, None).hash().unwrap();
+    let save = field(before, CUT, None).save().unwrap();
+    let resumed = |held: &str| field(held, END - CUT, Some(&save)).hash().unwrap();
     let held =
         |value: &str| format!("30 held pad 0 joined 0\n30 held pad 0 axis GamepadLeftX {value}\n");
     assert_eq!(resumed(&held("0.75")), unbroken);
-    assert_ne!(resumed(&held("0.5")), unbroken);
+    let changed = format!("{before}30 pad 0 axis GamepadLeftX 0.5\n");
+    let slower = field(&changed, END, None).hash().unwrap();
+    assert_ne!(slower, unbroken);
+    assert_eq!(resumed(&held("0.5")), slower);
     assert_ne!(resumed(""), unbroken);
 }
 
-/// A key of an axis of keys held across the load keeps the keeper moving. No
-/// check covers such a key: its line sets the axis, as a key down does.
 #[test]
 fn a_key_of_an_axis_held_across_a_load_keeps_the_axis() {
-    let lantern = |script: &str, ticks, load: Option<&std::path::PathBuf>| {
-        let run = Run {
-            options: lantern(),
-            script,
-            ticks,
-            load: load.cloned(),
-            seed: None,
-        };
-        run.go(load.is_none()).unwrap()
-    };
     let before = "5 key KeyW down\n";
-    let (_, save) = lantern(before, CUT, None);
+    let save = field(before, CUT, None).save().unwrap();
     for rest in ["", "45 key KeyW up\n"] {
-        let (unbroken, _) = lantern(&format!("{before}{rest}"), END, None);
-        let resumed = |held: &str| lantern(&format!("{held}{rest}"), END - CUT, Some(&save)).0;
+        let unbroken = field(&format!("{before}{rest}"), END, None).hash().unwrap();
+        let resumed = |held: &str| {
+            field(&format!("{held}{rest}"), END - CUT, Some(&save))
+                .hash()
+                .unwrap()
+        };
         assert_eq!(resumed("30 held key KeyW\n"), unbroken);
         assert_ne!(resumed(""), unbroken);
     }
-    let pressed = lantern("0 key KeyW down\n", 4, None).0;
-    let stated = lantern("0 held key KeyW\n", 4, None).0;
+    let pressed = field("0 key KeyW down\n", 4, None).hash().unwrap();
+    let stated = field("0 held key KeyW\n", 4, None).hash().unwrap();
     assert_eq!(stated, pressed);
 }
 
 /// A run of `script` from a save of `before` is refused for `why`.
 fn refuses(options: Options<Drift>, before: &str, script: &str, why: &[&str]) -> Check {
-    refuses_seeded(options, before, script, why, None)
-}
-
-fn refuses_seeded(
-    options: Options<Drift>,
-    before: &str,
-    script: &str,
-    why: &[&str],
-    seed: Option<Seed>,
-) -> Check {
-    let (_, save) = run(before, CUT).go(true)?;
+    let save = run(before, CUT).save()?;
     let run = Run {
         options,
-        load: Some(save),
-        seed,
+        load: Some(&save),
         ..run(script, END - CUT)
     };
     match run.hash() {
@@ -278,26 +262,26 @@ fn refuses_seeded(
     }
 }
 
-fn not_held(seed: Option<Seed>) -> Check {
+fn not_held(space: &str) -> Check {
     let why = [
         "script line 2",
         "key Space",
         "remove the line",
         "`30 key Space down`",
     ];
-    let script = "30 held key KeyD\n30 held key Space\n";
-    refuses_seeded(options(), "5 key KeyD down\n", script, &why, seed)?;
-    let why = ["script line 1", "button MouseLeft"];
-    refuses(options(), "", "30 held button MouseLeft\n", &why)?;
-    let before = "2 pad 0 joined 0\n";
-    let script = "30 held pad 0 joined 0\n30 held pad 0 button GamepadSouth\n";
-    let why = ["script line 2", "`30 pad 0 button GamepadSouth down`"];
-    refuses(options(), before, script, &why)
+    let script = format!("30 held key KeyD\n{space}\n");
+    refuses(options(), "5 key KeyD down\n", &script, &why)
 }
 
 #[test]
 fn a_held_line_the_loaded_world_does_not_hold_is_refused() {
-    not_held(None).unwrap();
+    not_held("30 held key Space").unwrap();
+    let why = ["script line 1", "button MouseLeft"];
+    refuses(options(), "", "30 held button MouseLeft\n", &why).unwrap();
+    let before = "2 pad 0 joined 0\n";
+    let script = "30 held pad 0 joined 0\n30 held pad 0 button GamepadSouth\n";
+    let why = ["script line 2", "`30 pad 0 button GamepadSouth down`"];
+    refuses(options(), before, script, &why).unwrap();
     // A world that loads nothing holds nothing.
     let why = run("0 held key KeyD\n", 4).hash().unwrap_err();
     assert!(
@@ -306,10 +290,9 @@ fn a_held_line_the_loaded_world_does_not_hold_is_refused() {
     );
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn seeded_a_held_line_that_presses_is_refused() {
-    refused(not_held(Some(Seed::HeldLinesPhysical)), "was accepted");
+    refused(not_held("30 key Space down"), "was accepted");
 }
 
 #[test]
@@ -342,7 +325,7 @@ fn a_misplaced_held_line_is_refused_with_its_line_and_fix() {
             "each axis once",
         ),
     ] {
-        let script = format!("30 held key KeyD\n{held}");
+        let script = format!("30 held key KeyD\n# controller\n{held}");
         let line = format!("script line {}", script.lines().count());
         refuses(options(), before, &script, &[&line, "fix: ", why]).unwrap();
     }

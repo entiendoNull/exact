@@ -13,9 +13,8 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-/// One step of a script: a device event, the game's arguments in the core's
-/// encoding (which is how a paused game is resumed), a draw at a phase, or a
-/// control down when the run starts, with its script line.
+/// One script line. A held control describes the initial state. The remaining
+/// steps send device events or encoded game arguments, or draw at a phase.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
     Held { line: usize, control: Held },
@@ -24,9 +23,8 @@ pub enum Line {
     Draw(f32),
 }
 
-const GRAMMAR: &str = "write `<tick> key <Code> down|up`, `button <Name> down|up`, `pointer <x> <y> down|move|up|cancel`, `lock granted|lost`, `motion <x> <y>`, `wheel <x> <y>`, `pad <index> joined <player>|left`, `pad <index> button <Name> down|up`, `pad <index> axis <Name> <value>`, `focus lost|gained`, `size <W>x<H> <scale>`, `args <hex>` or `draw <phase>`; first, at the run's first tick, what a loaded world holds: `held key <Code>`, `held button <Name>`, `held pad <index> joined <player>`, `held pad <index> button <Name>` or `held pad <index> axis <Name> <value>`";
+const GRAMMAR: &str = "write `<tick> key <Code> down|up`, `button <Name> down|up`, `pointer <x> <y> down|move|up|cancel`, `lock granted|lost`, `motion <x> <y>`, `wheel <x> <y>`, `pad <index> joined <player>|left`, `pad <index> button <Name> down|up`, `pad <index> axis <Name> <value>`, `focus lost|gained`, `size <W>x<H> <scale>`, `args <hex>` or `draw <phase>`. At the first tick, before any steps, you can also write `held key <Code>`, `held button <Name>`, `held pad <index> joined <player>`, `held pad <index> button <Name>` or `held pad <index> axis <Name> <value>`";
 
-/// A control a `held` line states is down, which presses no action.
 fn control(words: &[&str]) -> Option<Held> {
     Some(match *words {
         ["key", code] => Held::Key(code.into()),
@@ -64,8 +62,10 @@ fn line(n: usize, words: &[&str]) -> Option<Line> {
             Event::Size([pixels(w)?, pixels(h)?], scale)
         }
         ["held", ref words @ ..] => {
-            let (line, control) = (n, control(words)?);
-            return Some(Line::Held { line, control });
+            return Some(Line::Held {
+                line: n,
+                control: control(words)?,
+            })
         }
         ["draw", phase] => return Some(Line::Draw(number(phase)? as f32)),
         ["args", hex] if hex.len() % 2 == 0 => {
@@ -110,8 +110,9 @@ pub fn script(text: &str) -> Result<Vec<(u64, Line)>, String> {
         if out.last().is_some_and(|(last, _)| *last > tick) {
             return Err(format!("script line {}: fix: order lines by tick", n + 1));
         }
-        let stated = |line: &Line| matches!(line, Line::Held { .. });
-        if stated(&line) && out.last().is_some_and(|(_, last)| !stated(last)) {
+        if matches!(line, Line::Held { .. })
+            && !matches!(out.last(), None | Some((_, Line::Held { .. })))
+        {
             return Err(misplaced(n + 1, "follows another step"));
         }
         out.push((tick, line));
@@ -120,7 +121,7 @@ pub fn script(text: &str) -> Result<Vec<(u64, Line)>, String> {
 }
 
 fn misplaced(number: usize, why: &str) -> String {
-    format!("script line {number}: a held line {why}; fix: write the held lines first, at the tick the run starts at")
+    format!("script line {number}: a held line {why}; fix: write the held lines first, at the starting tick")
 }
 
 const KEPT: &[u8; 9] = b"EXACT3KP\x02";
@@ -189,11 +190,12 @@ pub(crate) fn timed_input(lines: Vec<(u64, Line)>) -> Result<VecDeque<(u64, Even
     lines
         .into_iter()
         .map(|(at, line)| match line {
-            Line::Draw(_) | Line::Args(_) | Line::Held { .. } | Line::Event(Event::Size(..)) => {
-                Err(format!(
-                    "tick {at} needs a held clock; fix: use only device events or run with --held"
-                ))
-            }
+            Line::Held { line, .. } => Err(format!(
+                "script line {line}: held controls at tick {at} need a held clock; fix: remove the held lines or replace --seconds and --offscreen with --held --ticks N"
+            )),
+            Line::Draw(_) | Line::Args(_) | Line::Event(Event::Size(..)) => Err(format!(
+                "tick {at} needs a held clock; fix: use only device events or run with --held"
+            )),
             Line::Event(event) => Ok((at, event)),
         })
         .collect()
@@ -378,7 +380,8 @@ pub(crate) fn run_on_by<G: Game>(
     // A held run starts once every picture of `start` has arrived.
     world.arrive()?;
     let now = |world: &World| world.sim().tick().0;
-    let (start, end) = (now(&world), now(&world) + command.ticks);
+    let start = now(&world);
+    let end = start + command.ticks;
     let mut held = vec![];
     while let Some((at, Line::Held { line, control })) =
         lines.next_if(|(_, line)| matches!(line, Line::Held { .. }))
@@ -389,11 +392,7 @@ pub(crate) fn run_on_by<G: Game>(
         }
         held.push((line, control));
     }
-    if held.is_empty() || seeded(Seed::HeldLinesIgnored) {
-        world.resume_live()?;
-    } else {
-        resume(&mut world, held, seeded(Seed::HeldLinesPhysical))?;
-    }
+    resume(&mut world, held)?;
     let consumes = options.start.consumes();
     if let Some(make) = consumes {
         let reader = world.reader();
@@ -454,7 +453,6 @@ pub(crate) fn run_on_by<G: Game>(
                     Line::Draw(phase) => {
                         draw(&mut world, phase, false, frames)?;
                     }
-                    // Not reached: `script` puts held lines first and the start took them.
                     Line::Held { line, .. } => return Err(misplaced(line, "follows another step")),
                     Line::Event(event) => world.apply(event).and_then(|()| world.follow())?,
                     Line::Args(bytes) => {
@@ -533,52 +531,45 @@ pub(crate) fn run_on_by<G: Game>(
     Ok((world, drawn))
 }
 
-/// Starts a loaded world with the controls its script's held lines state: the
-/// session reconciles the world with them, which presses no action, so a key or
-/// button line whose action the world does not hold is refused. A key of an axis
-/// is not checked: its line sets the axis, as an axis line does.
-fn resume(world: &mut World, lines: Vec<(usize, Held)>, physical: bool) -> Result<(), String> {
-    let (start, first) = (world.sim().tick().0, lines[0].0);
+/// The session drops controls whose actions the world does not hold.
+/// Report each dropped key or button at its source line.
+fn resume(world: &mut World, lines: Vec<(usize, Held)>) -> Result<(), String> {
+    let Some((first, _)) = lines.first() else {
+        return world.resume_live();
+    };
     if world.session.device_bindings().is_none() {
-        return Err(format!("script line {first}: the game states no bindings, so its world holds no control; fix: remove the held lines"));
+        return Err(format!(
+            "script line {first}: the game states no bindings; fix: remove the held lines"
+        ));
     }
-    for (at, (number, control)) in lines.iter().enumerate() {
-        let earlier = |same: &dyn Fn(&Held) -> bool| lines[..at].iter().any(|(_, h)| same(h));
-        let joined = |pad: &u32| earlier(&|h| matches!(h, Held::Pad(i, _) if i == pad));
-        let why = match control {
-            Held::Pad(pad, _) if joined(pad) => {
-                "an earlier held line joins this pad; fix: join each pad once"
-            }
-            Held::PadButton(pad, _) | Held::PadAxis(pad, ..) if !joined(pad) => {
-                "no held line before it joins its pad; fix: write `held pad <index> joined <player>` before it"
-            }
-            Held::PadAxis(.., value) if *value == 0.0 => {
-                "an axis line at zero holds nothing; fix: leave it out"
-            }
-            Held::PadAxis(pad, axis, _)
-                if earlier(&|h| matches!(h, Held::PadAxis(i, a, _) if (i, a) == (pad, axis))) =>
-            {
-                "an earlier held line states this axis; fix: state each axis once"
-            }
-            _ => continue,
+    let held = lines.iter().map(|(_, control)| control.clone()).collect();
+    if let Err((index, reason)) = world.session.resume_indexed(held) {
+        let Some(index) = index else {
+            return Err(reason.into());
+        };
+        let number = lines[index].0;
+        let why = match reason.code() {
+            "E0181" => "an earlier held line joins this pad; fix: join each pad once",
+            "E0182" => "this pad has not joined; fix: write `held pad <index> joined <player>` before its controls",
+            "E0185" => "an earlier held line states this axis; fix: state each axis once",
+            "E0186" => "an axis line at zero holds nothing; fix: leave it out",
+            _ => &reason.sentence,
         };
         return Err(format!("script line {number}: {why}"));
     }
-    let held = lines.iter().map(|(_, control)| control.clone()).collect();
-    match physical {
-        true => world.session.resume_physical(held)?,
-        false => world.session.resume(held)?,
-    }
+    let retained = world.held();
     for (number, control) in lines {
-        let name = match &control {
+        if retained.contains(&control) {
+            continue;
+        }
+        let name = match control {
             Held::Key(code) => format!("key {code}"),
             Held::Button(button) => format!("button {}", button.as_str()),
             Held::PadButton(index, button) => format!("pad {index} button {}", button.as_str()),
             _ => continue,
         };
-        if !world.held().contains(&control) {
-            return Err(format!("script line {number}: the world at tick {start} does not hold `{name}` under the game's bindings; fix: remove the line, or press it with `{start} {name} down`"));
-        }
+        let start = world.sim().tick().0;
+        return Err(format!("script line {number}: the world at tick {start} does not hold `{name}` under the game's bindings; fix: remove the line, or put `{start} {name} down` after the held lines"));
     }
     Ok(())
 }
