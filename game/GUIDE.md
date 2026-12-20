@@ -897,6 +897,8 @@ pub fn window() -> Options<GuideGame> {
 }
 ```
 
+`Start::store(directory)` keeps the world and the player's settings (rebindings and volumes) in one blob, and `Start::store_default(application)` keeps it in the platform's application-data directory. The window keeps the world when it closes, and the next start opens the blob. A start discards a blob it cannot open, the world and the settings together, prints the reason and starts a new world. `Start::stop_on_refused_save()` stops that start and leaves the blob as it was, so the build that wrote it opens it again with no step from the player: the window game ends at launch with the reason on standard error and a failure exit status. The option refuses alike a save of another identity (`E0116`), a blob in a newer format and damaged bytes, and a held `--load FILE` does not get past a refused blob. The only reset is a start without the option, which discards the settings with the world. A continuation (section 12) goes one way: after the newer build keeps the world, the older build refuses that blob, and with the option leaves it.
+
 To time the same route, run `--seconds 20 --input FILE` in a window or add `--offscreen`. Use a start without a persistent store and a script of device events only. The script replaces physical input. Each event reaches its tick even when one frame spans several ticks. Allow time to run past the last event. To check the final simulation hash, repeat with `--held --input FILE --ticks N --hash`, using the reported tick for `N` and the printed `--size` and `--scale`. Keep the window size fixed because pointer positions are in pixels.
 
 ## 16. When it is slow or large
