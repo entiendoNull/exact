@@ -264,7 +264,15 @@ fn quit_channel<G: Game>(start: &crate::Start<G>) -> Option<(Sender<bool>, Recei
 
 /// The world reports success after saving. On failure it has already printed
 /// the cause, so an empty error carries just the exit status.
-fn quit<W, B>(side: &mut Side<W, B>, last: &Receiver<bool>, wait: Duration) -> Result<(), String> {
+/// Only a game with a store is waited for.
+fn quit<W, B>(
+    side: Option<&mut Side<W, B>>,
+    last: Option<&Receiver<bool>>,
+    wait: Duration,
+) -> Result<(), String> {
+    let (Some(side), Some(last)) = (side, last) else {
+        return Ok(());
+    };
     if !side.state.1 {
         side.close();
     }
@@ -802,10 +810,7 @@ impl<E: Executor, G: Game<Args: Send>> ApplicationHandler<Note> for App<E, G> {
         if !cfg!(target_os = "macos") || el.exiting() {
             return;
         }
-        let (Some(side), Some(last)) = (self.side.as_mut(), self.last.as_ref()) else {
-            return;
-        };
-        if let Err(error) = quit(side, last, QUIT_WAIT) {
+        if let Err(error) = quit(self.side.as_mut(), self.last.as_ref(), QUIT_WAIT) {
             let _ = crate::ended(Err(error));
             std::process::exit(1);
         }

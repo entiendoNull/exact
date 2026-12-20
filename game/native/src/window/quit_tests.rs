@@ -63,7 +63,10 @@ fn run(writes: &Arc<AtomicUsize>) -> Run {
     }
 }
 
-fn accepts_quit(quit: impl Fn(&mut Side<(), u8>, &Receiver<bool>, Duration) -> Result<(), String>) {
+/// What the loop's exit handler calls.
+type Quit = fn(Option<&mut Side<(), u8>>, Option<&Receiver<bool>>, Duration) -> Result<(), String>;
+
+fn accepts_quit(quit: Quit) {
     let bound = Duration::from_secs(30);
     let writes = Arc::new(AtomicUsize::new(0));
     let closed = Note::Closed(Summary::default());
@@ -75,7 +78,7 @@ fn accepts_quit(quit: impl Fn(&mut Side<(), u8>, &Receiver<bool>, Duration) -> R
     let destroyed = window_close(&On::Destroyed, Some(&mut run.side));
     assert_eq!(destroyed, Some(false));
     run.allow.send(true).unwrap();
-    assert_eq!(quit(&mut run.side, &run.last, bound), Ok(()));
+    assert_eq!(quit(Some(&mut run.side), Some(&run.last), bound), Ok(()));
     assert_eq!(writes.load(Ordering::SeqCst), 1);
     let (before, left) = run.world.join().unwrap();
     assert_eq!(run.last.try_recv(), Err(TryRecvError::Disconnected));
@@ -88,7 +91,7 @@ fn accepts_quit(quit: impl Fn(&mut Side<(), u8>, &Receiver<bool>, Duration) -> R
     for wrote in [false, true] {
         let mut run = self::run(&writes);
         run.allow.send(wrote).unwrap();
-        let ended = quit(&mut run.side, &run.last, bound);
+        let ended = quit(Some(&mut run.side), Some(&run.last), bound);
         assert_eq!(ended, wrote.then_some(()).ok_or(String::new()));
         assert_eq!(writes.load(Ordering::SeqCst), 1 + usize::from(wrote));
         let (before, left) = run.world.join().unwrap();
@@ -98,7 +101,12 @@ fn accepts_quit(quit: impl Fn(&mut Side<(), u8>, &Receiver<bool>, Duration) -> R
 
     // A world that does not end is not waited for past the bound.
     let mut run = self::run(&writes);
-    let refusal = quit(&mut run.side, &run.last, Duration::from_millis(1)).unwrap_err();
+    let refusal = quit(
+        Some(&mut run.side),
+        Some(&run.last),
+        Duration::from_millis(1),
+    )
+    .unwrap_err();
     assert!(
         refusal.contains("did not close within 0.001 s"),
         "{refusal}"
@@ -110,7 +118,7 @@ fn accepts_quit(quit: impl Fn(&mut Side<(), u8>, &Receiver<bool>, Duration) -> R
     let (tx, _) = channel();
     let mut side = Side::new(tx, None, shared(), ());
     let last = channel().1;
-    let refusal = quit(&mut side, &last, bound).unwrap_err();
+    let refusal = quit(Some(&mut side), Some(&last), bound).unwrap_err();
     assert!(refusal.contains("ended without a last note"), "{refusal}");
     assert_eq!(writes.load(Ordering::SeqCst), 2);
 }
@@ -124,7 +132,8 @@ fn a_quit_waits_for_the_worlds_store_and_no_longer_than_its_bound() {
 /// close, and the process ended with status 0 without waiting for it.
 #[test]
 fn seeded_quit_that_does_not_wait_for_the_world_is_refused() {
-    assert!(std::panic::catch_unwind(|| accepts_quit(|_, _, _| Ok(()))).is_err());
+    let seeded: Quit = |_, _, _| Ok(());
+    assert!(std::panic::catch_unwind(|| accepts_quit(seeded)).is_err());
 }
 
 /// `App` handles the loop's exit, and its handler calls `quit`. `Both`
