@@ -187,6 +187,12 @@ pub trait Sources: Calls + Send + std::panic::UnwindSafe + 'static {
     /// Route Windows play, pause, toggle, previous and next commands to this audio window.
     #[cfg(feature = "player")]
     const MEDIA_KEYS: bool = false;
+    /// A packaged playlist may present video from the same window-local map.
+    #[cfg(feature = "player")]
+    const VIDEO: bool = false;
+    /// Deliver elapsed time and duration in seconds for the active media element.
+    #[cfg(feature = "player")]
+    const MEDIA_TIME: bool = false;
     /// Publish play and pause for this window in the system media panel.
     /// Requires MEDIA_KEYS. Other apps can observe playback status.
     #[cfg(feature = "player")]
@@ -375,9 +381,16 @@ impl Program {
         #[cfg(feature = "player")]
         let mut audio = _calls.audio().is_some();
         #[cfg(feature = "player")]
+        let mut video = C::VIDEO && audio && !pictures;
+        #[cfg(feature = "player")]
         let links = if audio {
+            use exact_core_plan::native_tables::NativeTables;
             Links {
-                native: Some(&exact_core_plan::native_tables::NativeTables::DESKTOP_AUDIO),
+                native: Some(if video {
+                    &const { NativeTables::DESKTOP_VIDEO.with_media_time(C::MEDIA_TIME) }
+                } else {
+                    &const { NativeTables::DESKTOP_AUDIO.with_media_time(C::MEDIA_TIME) }
+                }),
                 ..links
             }
         } else {
@@ -401,7 +414,11 @@ impl Program {
             let tables = &const { NativeTables::DYNAMIC.with_text_export() };
             #[cfg(feature = "player")]
             let tables = if audio {
-                &const { NativeTables::DESKTOP_AUDIO.with_text_export() }
+                &const {
+                    NativeTables::DESKTOP_AUDIO
+                        .with_media_time(C::MEDIA_TIME)
+                        .with_text_export()
+                }
             } else {
                 tables
             };
@@ -452,6 +469,10 @@ impl Program {
                 #[cfg(feature = "player")]
                 Some(Video) if audio && exact_core_plan::native_tables::is_audio(&plan, &node) => {
                     audio = false;
+                }
+                #[cfg(feature = "player")]
+                Some(Video) if video && !exact_core_plan::native_tables::is_audio(&plan, &node) => {
+                    video = false;
                 }
                 #[cfg(feature = "fields")]
                 Some(TextInput) if C::SINGLE_INPUT => (),
@@ -550,7 +571,7 @@ pub struct Targets {
 pub struct Message {
     input: Input,
     #[cfg(feature = "fields")]
-    edit: Option<exact_windows_editor::Edit>,
+    field: Option<field::Event>,
     #[cfg(all(windows, feature = "copy-text"))]
     press: Option<u64>,
     #[cfg(all(windows, feature = "text-export"))]
@@ -566,7 +587,7 @@ impl Targets {
         Message {
             input,
             #[cfg(feature = "fields")]
-            edit: None,
+            field: None,
             #[cfg(all(windows, feature = "copy-text"))]
             press: None,
             #[cfg(all(windows, feature = "text-export"))]
@@ -782,9 +803,10 @@ impl<C: Sources> Display<C> {
     fn receive(&mut self, message: Message) -> Result<Option<Input>, String> {
         let input = self.view.accept(&message);
         #[cfg(feature = "fields")]
-        if let (Some(_), Some(edit), Some(entry)) = (input, message.edit, self.view.entry.as_mut())
+        if let (Some(_), Some(event), Some(entry)) =
+            (input, message.field, self.view.entry.as_mut())
         {
-            entry.edit(&mut self.host, edit, message.version)?;
+            entry.deliver(&mut self.host, event, message.version)?;
         }
         Ok(input)
     }

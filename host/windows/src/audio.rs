@@ -48,11 +48,29 @@ pub fn media_key(param: isize) -> Option<&'static str> {
     })
 }
 
+#[derive(Default, PartialEq)]
+struct Clock {
+    position: i64,
+    duration: i64,
+}
+
+pub enum Sample {
+    Position(i64),
+    Duration(i64),
+}
+
+const SECOND: i64 = 10_000_000;
+
 #[derive(Default)]
 pub struct State {
     pub track: Option<AudioTrack>,
     pub load: u64,
-    pub event: Option<AudioEvent>,
+    event: Option<AudioEvent>,
+    latest: Clock,
+    sent: Clock,
+    pub video: bool,
+    pub minimized: bool,
+    picture: Option<display::Picture>,
     finished: bool,
     live: bool,
 }
@@ -72,9 +90,36 @@ impl State {
             self.load += 1;
             self.finished = false;
             self.event = None;
+            self.latest = Clock::default();
+            self.sent = Clock::default();
+            self.picture = None;
         }
         self.track = next.cloned();
         true
+    }
+
+    pub fn wants_frame(&self, load: u64) -> bool {
+        self.video
+            && self.load == load
+            && !self.finished
+            && !self.minimized
+            && self.track.is_some()
+            && self.picture.is_none()
+    }
+
+    pub fn frame(&mut self, load: u64, picture: display::Picture) -> bool {
+        if !self.wants_frame(load) {
+            return false;
+        }
+        self.picture = Some(picture);
+        true
+    }
+
+    pub fn take_frame(&mut self, key: &str) -> Option<display::Picture> {
+        if self.track.as_ref()?.source != key {
+            return None;
+        }
+        self.picture.take()
     }
 
     /// A pause between tracks keeps the window session without a decoder.
@@ -82,6 +127,40 @@ impl State {
         let track = self.track.as_ref()?;
         self.live = active || (self.live && track.paused && !self.finished);
         self.live.then_some(track.paused)
+    }
+
+    /// Coalesce WinRT ticks before waking the window. Playback has no backward seek.
+    pub fn sample(&mut self, load: u64, sample: Sample) -> bool {
+        if self.load != load || self.finished || self.track.is_none() {
+            return false;
+        }
+        let idle = self.latest == self.sent;
+        match sample {
+            Sample::Position(t) => self.latest.position = self.latest.position.max(t / SECOND),
+            Sample::Duration(t) if t > 0 => self.latest.duration = t,
+            _ => (),
+        }
+        idle && !self.minimized && self.latest != self.sent
+    }
+
+    pub fn take_event(&mut self, idle: bool) -> Option<AudioEvent> {
+        if self.finished {
+            return self.event.take();
+        }
+        if self.minimized || !idle {
+            return None;
+        }
+        if self.sent.duration != self.latest.duration {
+            self.sent.duration = self.latest.duration;
+            return Some(AudioEvent::DurationChange(
+                self.sent.duration as f64 / SECOND as f64,
+            ));
+        }
+        if self.sent.position != self.latest.position {
+            self.sent.position = self.latest.position;
+            return Some(AudioEvent::TimeUpdate(self.sent.position as f64));
+        }
+        None
     }
 
     pub fn complete(&mut self, load: u64, event: AudioEvent) -> bool {
