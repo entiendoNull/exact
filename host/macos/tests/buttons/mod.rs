@@ -180,13 +180,15 @@ fn flat_rows_share_the_document_translation() {
         "scroll-settle:shift",
         "scroll:rows",
         "scroll:rows:bad",
+        "scroll:rows:NaN",
+        "scroll:rows:inf",
     ];
     let report = run(&format!(
-        "{};scroll:rows:124;scroll-settle:rows;press:shift",
+        "{};scroll:rows:0;scroll:rows:100000;scroll-settle:rows;press:shift",
         missed.join(";")
     ));
     assert_eq!(report["script"]["missed"], serde_json::json!(missed));
-    assert_eq!(report["script"]["steps"], 3);
+    assert_eq!(report["script"]["steps"], 4);
     assert!(probe_texts(&report).contains(&"Moved"));
     // The first button's centre moves from 128 to 120, across the clip edge.
     for (steps, hit) in [

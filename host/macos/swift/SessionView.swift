@@ -889,9 +889,9 @@ final class SessionView: SessionViewBase {
               ? scriptMacSelectControl(view, value) : scriptMacRangeControl(view, value)
           case "toggle": return views[id].map(scriptMacToggleControl) == true
           case "scroll":
-            guard let y = value.flatMap(Double.init) else { return false }
+            guard let value, let offset = Double(value), offset.isFinite else { return false }
             let start = CFAbsoluteTimeGetCurrent()
-            guard scriptAppScroll(self, id, y) else { return false }
+            guard scriptAppScroll(self, id, offset) else { return false }
             timingsMs.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
           case "scroll-settle": return scriptAppScrollSettle(self, id)
           case "contextmenu":
