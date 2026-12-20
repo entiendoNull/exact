@@ -227,12 +227,20 @@ impl<G: Game> Start<G> {
                         format!("E0743: stored data is malformed ({error}); fix: reset it and keep a new save")
                     }
                 })?;
-                let settings = exact_game_session::PlayerSettings::decode(settings)?;
-                let bindings = settings.bindings().cloned();
+                let mut settings = exact_game_session::PlayerSettings::decode(settings)?;
                 if !save.is_empty() {
                     session.load(save)?;
                 }
+                // The next settings write commits the merged table.
+                let conflicts = defaults
+                    .as_ref()
+                    .map(|stated| settings.add_stated(stated))
+                    .unwrap_or_default();
+                let bindings = settings.bindings().cloned();
                 session.restore_settings(settings)?;
+                for line in conflicts {
+                    eprintln!("{line}");
+                }
                 Ok::<_, String>(bindings)
             })() {
                 Ok(bindings) => (bindings, None),

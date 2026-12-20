@@ -1,6 +1,9 @@
 use exact_game_core::{self as core, Game, Identity, Player};
 use exact_game_durable::Store;
-use exact_game_native::{held, Bindings, Command, DirectoryStore, Event, Note, Options, Start};
+use exact_game_native::{
+    held, Bindings, Command, DirectoryStore, Event, Note, Options, Start, World,
+};
+use exact_game_session::PlayerSettings;
 use exact_game_web_fixture::{Args, Drift, IDENTITY};
 use std::path::{Path, PathBuf};
 
@@ -252,8 +255,7 @@ fn refused_identity(options: &Options<Drift>, command: &Command) {
     assert!(why.starts_with("E0116: "), "{why}");
 }
 
-/// A world of two ticks kept with a rebinding and a volume: its hash and its
-/// stored blob.
+/// Save two ticks with a rebound key and a volume level. Return the world hash and stored bytes.
 fn keep(path: &Path) -> (u64, Vec<u8>) {
     let command = Command {
         held: true,
@@ -264,13 +266,13 @@ fn keep(path: &Path) -> (u64, Vec<u8>) {
     world.apply(Event::Rebind(rebound())).unwrap();
     world.volume(7, 425).unwrap();
     world.persist().unwrap();
-    let blob = store(path).get("whole-save").unwrap().unwrap();
-    (world.session.hash().unwrap(), blob)
+    (world.session.hash().unwrap(), stored_blob(path))
 }
 
-fn stored(path: &Path) -> (Vec<String>, Option<Vec<u8>>) {
+fn stored_blob(path: &Path) -> Vec<u8> {
     let store = store(path);
-    (store.names().unwrap(), store.get("whole-save").unwrap())
+    assert_eq!(store.names().unwrap(), ["whole-save"]);
+    store.get("whole-save").unwrap().unwrap()
 }
 
 /// A build of another identity that stops on a refused save opens the
@@ -310,10 +312,7 @@ fn another_identity(stops: bool) {
         ..Command::default()
     };
     refused_identity(&build, &load);
-    assert_eq!(
-        stored(&directory.0),
-        (vec!["whole-save".to_string()], Some(blob))
-    );
+    assert_eq!(stored_blob(&directory.0), blob);
 
     let writer = stopping(&directory.0, IDENTITY);
     let (mut world, _) = held::run(&writer, &Command::default()).unwrap();
@@ -358,10 +357,7 @@ fn a_blob_that_cannot_be_opened_is_kept_whole() {
         changed[at] = 0xff;
         store(&directory.0).put("whole-save", &changed).unwrap();
         let why = refused(&build, &Command::default());
-        assert_eq!(
-            stored(&directory.0),
-            (vec!["whole-save".to_string()], Some(changed))
-        );
+        assert_eq!(stored_blob(&directory.0), changed);
         assert!(why.starts_with(cause), "{why}");
     }
 }
@@ -388,12 +384,14 @@ impl Game for Continued {
 }
 
 fn continued(path: &Path) -> Options<Continued> {
+    let mut bindings = exact_game_drift::bindings();
+    bindings.bind_action(Player(0), "gear", "KeyI").unwrap();
     Options {
         title: "kept",
         start: Start::new(other(), Args::default())
             .store(path)
             .stop_on_refused_save(),
-        bindings: Some(exact_game_drift::bindings()),
+        bindings: Some(bindings),
         size: [64.0; 2],
     }
 }
@@ -401,18 +399,19 @@ fn continued(path: &Path) -> Options<Continued> {
 #[test]
 fn a_continued_save_opens_and_the_older_build_leaves_what_the_newer_kept() {
     let directory = Directory::new("continued");
-    keep(&directory.0);
+    let (_, original) = keep(&directory.0);
     let (mut world, _) = held::run(&continued(&directory.0), &Command::default()).unwrap();
     assert_eq!(world.sim().tick().0, 2);
-    assert_eq!(
-        world.session.settings().bindings().unwrap().to_text(),
-        rebound().to_text()
-    );
+    let mut merged = rebound();
+    merged.bind_action(Player(0), "gear", "KeyI").unwrap();
+    assert_eq!(world.session.settings().bindings(), Some(&merged));
     assert_eq!(world.session.settings().volumes()[0].level, 425);
+    assert_eq!(stored_blob(&directory.0), original);
+
     world.persist().unwrap();
-    let kept = stored(&directory.0);
+    let kept = stored_blob(&directory.0);
     refused_identity(&stopping(&directory.0, IDENTITY), &Command::default());
-    assert_eq!(stored(&directory.0), kept);
+    assert_eq!(stored_blob(&directory.0), kept);
 }
 
 /// A start that stops on a refused save starts as any other where nothing is
@@ -460,10 +459,7 @@ fn a_spawned_world_stops_on_a_refused_save_and_keeps_one_it_opens() {
         matches!(&told[..], [Note::Stopped(why)] if kept(why)),
         "{told:?}"
     );
-    assert_eq!(
-        stored(&directory.0),
-        (vec!["whole-save".to_string()], Some(blob))
-    );
+    assert_eq!(stored_blob(&directory.0), blob);
 
     // Only the close writes the new identity, even if no tick runs.
     let told = spawned(continued(&directory.0), &command);
@@ -650,4 +646,179 @@ fn volume_preserves_held_input_and_a_failed_write_keeps_the_last_level() {
     assert_eq!(world.session.settings().volumes()[0].level, 350);
     assert_eq!(storage.get("whole-save").unwrap().unwrap(), b"truncated");
     assert_eq!(world.held(), keys);
+}
+
+/// The game at `path`, stating `text` as its bindings.
+fn stating(path: &Path, text: &str) -> Options<Drift> {
+    Options {
+        bindings: Some(Bindings::parse(text).unwrap()),
+        ..options(path)
+    }
+}
+
+/// Opens the game, then taps each key in turn; the actions the taps pressed.
+fn taps(options: &Options<Drift>, keys: &[&str]) -> (World, Vec<String>) {
+    use exact_game_core::InputKind;
+    let (mut world, _) = held::run(options, &Command::default()).unwrap();
+    let recording = world.sim().record_inputs();
+    for key in keys {
+        for down in [true, false] {
+            world.apply(Event::Key((*key).into(), down)).unwrap();
+            world.session.advance(1).unwrap();
+        }
+    }
+    let queued = world.sim().inputs_queued(0).unwrap();
+    drop(recording);
+    let pressed = queued
+        .into_iter()
+        .filter_map(|(_, event)| match event.kind {
+            InputKind::Pressed(name) => Some(name),
+            _ => None,
+        });
+    (world, pressed.collect())
+}
+
+/// The settings the store holds.
+fn stored(path: &Path) -> PlayerSettings {
+    let blob = store(path).get("whole-save").unwrap().unwrap();
+    let save = u64::from_le_bytes(blob[9..17].try_into().unwrap()) as usize;
+    PlayerSettings::decode(&blob[25 + save..]).unwrap()
+}
+
+/// The table an earlier build stated, for two players.
+const STATED: &str = "p0 action walk KeyW\np0 action right KeyD\n\
+    p1 action walk KeyW\np1 action right KeyD\n";
+
+/// The table a player of that build kept: player zero walks with KeyB.
+const OLDER: &str = "p0 action walk KeyB\np0 action right KeyD\n\
+    p1 action walk KeyW\np1 action right KeyD\n";
+
+/// A game kept by the earlier build with the table `OLDER` and two volumes.
+fn keep_older(path: &Path) {
+    let (mut world, _) = held::run(&stating(path, STATED), &Command::default()).unwrap();
+    world.session.advance(2).unwrap();
+    let older = Bindings::parse(OLDER).unwrap();
+    world.apply(Event::Rebind(older)).unwrap();
+    world.volume(7, 485).unwrap();
+    world.volume(9, 120).unwrap();
+    world.persist().unwrap();
+}
+
+/// A later build states two more actions. A fresh game takes every stated key.
+/// A game kept by the earlier build takes the keys its table leaves free, the
+/// used key keeps its action, and two more launches leave both players' rows
+/// and the volumes as they were.
+#[test]
+fn added_actions_take_only_free_keys_and_every_launch_agrees() {
+    let added = "p0 action gear KeyI\np0 action gear KeyG\np1 action gear KeyI\n";
+    let journal = "p0 action journal KeyB\np0 action journal Tab\n";
+    let text = format!("{STATED}{added}{journal}");
+    let keys = ["KeyI", "KeyG", "Tab", "KeyB"];
+    let fresh = Directory::new("added-fresh");
+    let (_, pressed) = taps(&stating(&fresh.0, &text), &keys);
+    assert_eq!(pressed, ["gear", "gear", "journal", "journal"]);
+
+    let directory = Directory::new("added-two-players");
+    keep_older(&directory.0);
+    let later = stating(&directory.0, &text);
+    let merged = format!("{OLDER}{added}p0 action journal Tab\n");
+    let merged = Bindings::parse(&merged).unwrap();
+
+    // The same merge over the stored settings gives the lines the host prints.
+    let before = stored(&directory.0);
+    let mut expected = before.clone();
+    assert_eq!(
+        expected.add_stated(later.bindings.as_ref().unwrap()),
+        ["p0 `journal` is not bound to `KeyB`: the kept bindings give `KeyB` to `walk`; fix: rebind `walk` to free `KeyB`, or state `journal` on another control"]
+    );
+    assert_eq!(expected.bindings(), Some(&merged));
+
+    for _ in 0..3 {
+        let (world, pressed) = taps(&later, &keys);
+        assert_eq!(pressed, ["gear", "gear", "journal", "walk"]);
+        let settings = world.session.settings();
+        assert_eq!(settings, expected);
+        let volumes = settings.volumes().iter().map(|v| (v.bus, v.level));
+        assert_eq!(volumes.collect::<Vec<_>>(), [(7, 485), (9, 120)]);
+        // Opening the game writes nothing.
+        assert_eq!(stored(&directory.0), before);
+    }
+}
+
+/// The merged table reaches the store with the next settings write. An added
+/// action the player then removes stays removed, and the record of it is kept.
+#[test]
+fn a_merged_table_is_stored_and_an_added_action_the_player_removes_stays_out() {
+    let directory = Directory::new("added-then-removed");
+    keep_older(&directory.0);
+    let added = "p0 action gear KeyI\np0 action journal Tab\n";
+    let later = stating(&directory.0, &format!("{STATED}{added}"));
+    let merged = Bindings::parse(&format!("{OLDER}{added}")).unwrap();
+    {
+        let (mut world, _) = taps(&later, &[]);
+        world.persist().unwrap();
+        world.volume(9, 300).unwrap();
+        assert_eq!(stored(&directory.0), world.session.settings());
+        assert_eq!(stored(&directory.0).bindings(), Some(&merged));
+
+        let without = format!("{OLDER}p0 action journal Tab\n");
+        let without = Bindings::parse(&without).unwrap();
+        world.apply(Event::Rebind(without)).unwrap();
+    }
+    let removed = stored(&directory.0);
+    for _ in 0..2 {
+        let (mut world, pressed) = taps(&later, &["KeyI", "Tab"]);
+        assert_eq!(pressed, ["journal"]);
+        assert_eq!(world.session.settings(), removed);
+        world.persist().unwrap();
+        world.volume(9, 300).unwrap();
+        assert_eq!(stored(&directory.0), removed);
+    }
+}
+
+/// An action that got none of its keys is in no table and no record, so it takes
+/// its key at the first launch after the player frees it.
+#[test]
+fn an_action_left_out_takes_its_key_once_the_player_frees_it() {
+    let directory = Directory::new("added-after-freeing");
+    keep_older(&directory.0);
+    let later = stating(&directory.0, &format!("{STATED}p0 action map KeyB\n"));
+    {
+        let (mut world, pressed) = taps(&later, &["KeyB"]);
+        assert_eq!(pressed, ["walk"]);
+        let freed = OLDER.replacen("walk KeyB", "walk KeyW", 1);
+        world
+            .apply(Event::Rebind(Bindings::parse(&freed).unwrap()))
+            .unwrap();
+    }
+    let (_, pressed) = taps(&later, &["KeyB", "KeyW"]);
+    assert_eq!(pressed, ["map", "walk"]);
+}
+
+/// A game that states no bindings keeps the kept table as it is. A game kept
+/// with no table takes the whole table a later build states.
+#[test]
+fn only_a_game_that_states_bindings_adds_to_the_kept_table() {
+    let directory = Directory::new("added-none-stated");
+    keep_older(&directory.0);
+    let unstated = Options {
+        bindings: None,
+        ..options(&directory.0)
+    };
+    let (world, _) = held::run(&unstated, &Command::default()).unwrap();
+    assert_eq!(world.session.settings(), stored(&directory.0));
+
+    let directory = Directory::new("added-to-no-table");
+    let unstated = Options {
+        bindings: None,
+        ..options(&directory.0)
+    };
+    let (mut world, _) = held::run(&unstated, &Command::default()).unwrap();
+    world.persist().unwrap();
+    drop(world);
+    assert_eq!(stored(&directory.0).bindings(), None);
+    let (world, pressed) = taps(&stating(&directory.0, STATED), &["KeyW"]);
+    assert_eq!(pressed, ["walk"]);
+    let later = Bindings::parse(STATED).unwrap();
+    assert_eq!(world.session.settings().bindings(), Some(&later));
 }

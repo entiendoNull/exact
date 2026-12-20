@@ -158,38 +158,41 @@ pub(super) fn emit_sheet_options(out: &mut String, hooks: &super::SwiftHooks) {
         hooks.route_grabber,
         "  applyRouteGrabber(view, root, sheet, initial: true)\n",
     );
-    if hooks.sheet_options.is_empty() {
+    if hooks.live_stops() {
+        out.push_str("  loadedStops(view)?.apply(root.route, to: sheet)\n}\n");
+    } else if hooks.sheet_options.is_empty() {
         out.push_str("}\n");
         return;
-    }
-    out.push_str("  switch root.route {\n");
-    for (row, limit) in &hooks.sheet_options {
-        let route = row.route.0 + 1;
-        let _ = writeln!(out, "  case {route}:");
-        out.when(
-            row.edge_attached,
-            "    sheet.prefersEdgeAttachedInCompactHeight = true\n",
-        );
-        for (property, preference) in [
-            (
-                "prefersScrollingExpandsWhenScrolledToEdge",
-                row.scroll_expands(),
-            ),
-            (
-                "widthFollowsPreferredContentSizeWhenEdgeAttached",
-                row.width_follows(),
-            ),
-        ] {
-            if let Some(value) = preference {
-                let _ = writeln!(out, "    sheet.{property} = {value}");
+    } else {
+        out.push_str("  switch root.route {\n");
+        for (row, limit) in &hooks.sheet_options {
+            let route = row.route.0 + 1;
+            let _ = writeln!(out, "  case {route}:");
+            out.when(
+                row.edge_attached,
+                "    sheet.prefersEdgeAttachedInCompactHeight = true\n",
+            );
+            for (property, preference) in [
+                (
+                    "prefersScrollingExpandsWhenScrolledToEdge",
+                    row.scroll_expands(),
+                ),
+                (
+                    "widthFollowsPreferredContentSizeWhenEdgeAttached",
+                    row.width_follows(),
+                ),
+            ] {
+                if let Some(value) = preference {
+                    let _ = writeln!(out, "    sheet.{property} = {value}");
+                }
+            }
+            if let Some(id) = limit {
+                let _ = writeln!(out, "    sheet.largestUndimmedDetentIdentifier = {id}");
             }
         }
-        if let Some(id) = limit {
-            let _ = writeln!(out, "    sheet.largestUndimmedDetentIdentifier = {id}");
-        }
+        out.push_str("  default: break\n  }\n}\n");
     }
-    out.push_str("  default: break\n  }\n}\n");
-    if hooks.sheet_options.iter().any(|(_, id)| id.is_some()) {
+    if hooks.live_stops() || hooks.sheet_options.iter().any(|(_, id)| id.is_some()) {
         out.push_str(r#"@MainActor func reportSheetInteraction(_ view: SessionView, _ root: ExactSceneEntry, _ sheet: UISheetPresentationController) -> Int32 {
   guard let limit = sheet.largestUndimmedDetentIdentifier,
     let generation = view.snapshot?.node(root.node)?.generation, let session = view.session
@@ -1248,17 +1251,23 @@ pub(crate) fn select_menus(
     contexts: bool,
     images: bool,
 ) {
-    if menus {
+    if chrome && menus {
         sources.push(crate::root().join("apple/swift/BarMenu.swift"));
+        sources.push(crate::root().join("apple/swift/BarSelection.swift"));
         out.push_str("@MainActor @inline(__always) func settleBarSelection(_ host: SessionView, _ accepted: Bool) { BarPop.settle(host, accepted) }\n");
+    } else if chrome {
+        out.push_str("@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n");
+    }
+    if menus {
+        sources.push(crate::root().join("apple/swift/ButtonMenu.swift"));
         out.push_str("@MainActor func menuSymbol(_ host: SessionView, _ scene: Snapshot, _ id: UInt32) -> UIImage? {\n");
         swift_sources! { out;
             contexts && images => ["var ids = [id] + scene.children(id)\nreturn host.buttonSymbol(scene, &ids)?.1\n"]
                 else "return nil\n";
         }
         out.push_str("}\n");
-    } else if chrome {
-        out.push_str("@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n");
+    } else {
+        out.push_str("@inline(__always) func bindButtonMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n");
     }
     if menus && contexts {
         sources.push(crate::root().join("apple/swift/LinkMenu.swift"));
