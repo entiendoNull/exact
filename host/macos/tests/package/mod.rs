@@ -257,6 +257,11 @@ final class Panel: ExactNativeInstance {
         run_with_probe_and_script(&host.executable, &app.join("report"), Some(script))
     };
 
+    let refused = run("press:locked");
+    for metric in ["median_ms", "p95_ms", "max_ms"] {
+        assert_eq!(refused["script"][metric].as_f64(), Some(0.0), "{refused}");
+    }
+
     // An already mounted target must not yield to the queued callback.
     let misses = [
         "press:locked",
