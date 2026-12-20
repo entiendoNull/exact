@@ -208,15 +208,17 @@ impl<G: Game> Start<G> {
             Some(blob) => match (|| {
                 let (save, settings) = held::kept_parts(&blob)?;
                 let mut settings = exact_game_session::PlayerSettings::decode(settings)?;
-                // What a later build states and the kept table lacks is added here
-                // and reaches the store with the next settings write.
-                let left = defaults.as_ref().map(|stated| settings.add_stated(stated));
-                let bindings = settings.bindings().cloned();
                 if !save.is_empty() {
                     session.load(save)?;
                 }
+                // The next settings write commits the merged table.
+                let conflicts = defaults
+                    .as_ref()
+                    .map(|stated| settings.add_stated(stated))
+                    .unwrap_or_default();
+                let bindings = settings.bindings().cloned();
                 session.restore_settings(settings)?;
-                for line in left.iter().flatten() {
+                for line in conflicts {
                     eprintln!("{line}");
                 }
                 Ok::<_, String>(bindings)

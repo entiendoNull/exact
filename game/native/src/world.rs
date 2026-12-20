@@ -429,7 +429,7 @@ impl World {
         };
         let takes = bindings.is_some();
         if let Some(bindings) = bindings {
-            if session.settings().bindings().is_none() {
+            if session.device_bindings().is_none() {
                 session.devices(bindings)?;
             }
         }

@@ -103,9 +103,6 @@ pub struct Session<V: ViewStorage = IndexedViews> {
     resume: Option<(Resume<V>, Vec<InputEvent>)>,
     #[cfg(not(target_arch = "wasm32"))]
     volumes: Vec<Volume>,
-    // The targets the player removed from the bindings (`PlayerSettings`).
-    #[cfg(not(target_arch = "wasm32"))]
-    unbound: Vec<settings::Target>,
     // Installed by `shelve`: a step of its arrival, and what it steps; kept once
     // `start` has arrived, which `arriving` says has not.
     arrive: Option<(Step<V>, Box<dyn std::any::Any>)>,
@@ -256,8 +253,6 @@ impl<V: ViewStorage> Session<V> {
             resume: None,
             #[cfg(not(target_arch = "wasm32"))]
             volumes: vec![],
-            #[cfg(not(target_arch = "wasm32"))]
-            unbound: vec![],
             arrive: None,
             arriving: false,
             tape: None,

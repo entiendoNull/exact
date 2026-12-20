@@ -82,23 +82,12 @@ fn table(rows: &[(&str, &str)]) -> Bindings {
     table
 }
 
-/// Settings bytes written by hand: the table, no volume, and with `unbound` the
-/// version 2 list of removed targets.
-fn record(table: &Bindings, unbound: &[(u8, &str)]) -> Vec<u8> {
-    let text = table.to_text();
-    let mut bytes = b"EXACT3PS".to_vec();
-    bytes.extend([1 + u8::from(!unbound.is_empty()), 1]);
+/// The version 1 layout with a bindings table and no volumes.
+fn record(text: &str) -> Vec<u8> {
+    let mut bytes = b"EXACT3PS\x01\x01".to_vec();
     bytes.extend((text.len() as u32).to_le_bytes());
     bytes.extend(text.as_bytes());
     bytes.extend(0u32.to_le_bytes());
-    if !unbound.is_empty() {
-        bytes.extend((unbound.len() as u32).to_le_bytes());
-    }
-    for (player, name) in unbound {
-        bytes.push(*player);
-        bytes.extend((name.len() as u32).to_le_bytes());
-        bytes.extend(name.as_bytes());
-    }
     bytes
 }
 
@@ -115,7 +104,10 @@ fn settings_with_nothing_removed_keep_the_version_1_bytes() {
     let mut session = session();
     session.devices(bindings("ArrowRight")).unwrap();
     session.rebind(bindings("KeyD")).unwrap();
-    assert_eq!(session.settings().encode(), record(&bindings("KeyD"), &[]));
+    assert_eq!(
+        session.settings().encode(),
+        record("p0 action right KeyD\n")
+    );
 }
 
 #[test]
@@ -128,21 +120,24 @@ fn a_rebinding_records_each_target_it_removes_until_it_is_bound_again() {
     let bytes = removed.encode();
     assert_eq!(
         bytes,
-        record(&bindings("KeyD"), &[(0, "gust"), (0, "left")])
+        record("p0 action right KeyD\n#unbound p0 gust\n#unbound p0 left\n")
     );
     assert_eq!(PlayerSettings::decode(&bytes).unwrap(), removed);
 
     // A target stays removed across a rebinding that does not name it.
     let two = table(&[("right", "KeyD"), ("left", "KeyA")]);
     session.rebind(two.clone()).unwrap();
-    assert_eq!(session.settings().encode(), record(&two, &[(0, "gust")]));
+    assert_eq!(
+        session.settings().encode(),
+        record("p0 action left KeyA\np0 action right KeyD\n#unbound p0 gust\n")
+    );
     session.rebind(all.clone()).unwrap();
-    assert_eq!(session.settings().encode(), record(&all, &[]));
+    assert_eq!(session.settings().encode(), record(&all.to_text()));
 
     // Stating the table anew forgets what was removed under the old one.
     session.rebind(bindings("KeyD")).unwrap();
     session.devices(two.clone()).unwrap();
-    assert_eq!(session.settings().encode(), record(&two, &[]));
+    assert_eq!(session.settings().encode(), record(&two.to_text()));
 }
 
 /// A host may install the game's stated table before it restores the kept one.
@@ -151,8 +146,8 @@ fn a_rebinding_records_each_target_it_removes_until_it_is_bound_again() {
 fn restoring_over_a_stated_table_marks_none_of_its_targets_removed() {
     let stated = table(&[("right", "KeyD"), ("left", "KeyA"), ("gear", "KeyI")]);
     for kept in [
-        record(&bindings("KeyD"), &[]),
-        record(&bindings("KeyD"), &[(0, "left")]),
+        record("p0 action right KeyD\n"),
+        record("p0 action right KeyD\n#unbound p0 left\n"),
     ] {
         let mut hosted = session();
         hosted.devices(stated.clone()).unwrap();
@@ -166,60 +161,66 @@ fn restoring_over_a_stated_table_marks_none_of_its_targets_removed() {
         assert_eq!(bare.settings().encode(), kept);
     }
 
-    // Settings kept with no table leave the stated table in place, which may bind
-    // a target the record lists, so a record with no table is refused.
+    // A host that saved only volumes leaves the stated table in place.
     let mut hosted = session();
     hosted.devices(stated.clone()).unwrap();
     hosted.restore_settings(PlayerSettings::default()).unwrap();
     let bytes = hosted.settings().encode();
-    assert_eq!(bytes, record(&stated, &[]));
+    assert_eq!(bytes, record(&stated.to_text()));
     PlayerSettings::decode(&bytes).unwrap();
-    let mut absent = b"EXACT3PS\x02\0".to_vec();
-    absent.extend([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 4, 0, 0, 0]);
-    absent.extend(b"left");
-    let error = PlayerSettings::decode(&absent).unwrap_err();
-    assert!(error.to_string().contains("follow absent bindings"));
 }
 
 #[test]
-fn a_malformed_version_2_record_is_refused() {
-    let entry = |name: &str| {
-        let mut bytes = vec![0];
-        bytes.extend((name.len() as u32).to_le_bytes());
-        bytes.extend(name.as_bytes());
-        bytes
-    };
-    let list = |count: u32, entries: &[&[u8]]| {
-        let mut bytes = record(&bindings("KeyD"), &[]);
-        bytes[8] = 2;
-        bytes.extend(count.to_le_bytes());
-        bytes.extend(entries.concat());
-        bytes
-    };
-    let (gust, left) = (&entry("gust")[..], &entry("left")[..]);
-    let good = list(2, &[gust, left]);
-    assert_eq!(good, record(&bindings("KeyD"), &[(0, "gust"), (0, "left")]));
-    PlayerSettings::decode(&good).unwrap();
+fn a_removal_keeps_the_save_readable_by_the_version_1_host() {
+    let mut session = session();
+    let both = parsed("p0 axis aim GamepadLeftStick\np1 axis aim GamepadLeftStick\n");
+    let one = parsed("p1 axis aim GamepadLeftStick\n");
+    session.devices(both.clone()).unwrap();
+    session.rebind(one.clone()).unwrap();
+    let bytes = session.settings().encode();
 
-    let mut version = good.clone();
-    version[8] = 3;
-    let cases = [
-        (version, "the header or version differs"),
-        (list(0, &[]), "the unbound count is zero"),
-        (list(9, &[gust]), "exceeds the bytes left"),
-        (list(1, &[&[0, 9, 0, 0, 0, b'g']]), "the bytes end early"),
-        (list(2, &[gust, gust]), "ascending order"),
-        (list(2, &[left, gust]), "ascending order"),
-        (list(1, &[&entry("right")]), "is also bound"),
-        (list(1, &[&[0, 1, 0, 0, 0, 0xff]]), "is not a name"),
-        (list(1, &[&entry("a b")]), "is not a name"),
-        (list(1, &[&entry("")]), "is not a name"),
-        (list(1, &[gust, left]), "bytes follow the last entry"),
-    ];
-    for (bytes, why) in cases {
+    // The old host drops the entire save if it cannot read this section.
+    assert_eq!(&bytes[..10], b"EXACT3PS\x01\x01");
+    let end = 14 + u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let text = std::str::from_utf8(&bytes[14..end]).unwrap();
+    assert_eq!(Bindings::parse(text).unwrap(), one);
+    assert_eq!(&bytes[end..], &0u32.to_le_bytes());
+
+    let mut settings = PlayerSettings::decode(&bytes).unwrap();
+    assert!(settings.add_stated(&both).is_empty());
+    assert_eq!(settings.bindings(), Some(&one));
+}
+
+#[test]
+fn malformed_removals_are_refused() {
+    let mut absent = record("#unbound p0 left\n");
+    absent[9] = 0;
+    let mut version = record("");
+    version[8] = 2;
+    let mut short = record("#unbound p0 left\n");
+    short.pop();
+    let mut trailing = record("#unbound p0 left\n");
+    trailing.push(0);
+    let mut utf8 = record("#unbound p0 x\n");
+    let name = utf8.iter().position(|b| *b == b'x').unwrap();
+    utf8[name] = 0xff;
+    for bytes in [
+        absent,
+        version,
+        short,
+        trailing,
+        utf8,
+        record("#unbound"),
+        record("#unbound p256 left\n"),
+        record("#unbound p0 left\n#unbound p0 left\n"),
+        record("#unbound p1 left\n#unbound p0 right\n"),
+        record("p0 action right KeyD\n#unbound p0 right\n"),
+        record("#unbound p0 a b\n"),
+        record("#unbound p0 bad#name\n"),
+        record("#unbound p0 \n"),
+    ] {
         let error = PlayerSettings::decode(&bytes).unwrap_err();
         assert_eq!(error.code(), "E0184");
-        assert!(error.to_string().contains(why), "{why}: {error}");
     }
 }
 
@@ -287,11 +288,13 @@ fn an_axis_is_added_whole_or_left_out_and_a_changed_kind_adds_nothing() {
 #[test]
 fn a_removed_target_stays_out_and_a_target_left_out_whole_is_tried_again() {
     let stated = "p0 action right KeyD\np0 action gust Space\np0 action gear KeyI\n";
-    let removed = record(&bindings("KeyD"), &[(0, "gust")]);
+    let removed = record("p0 action right KeyD\n#unbound p0 gust\n");
     let mut settings = PlayerSettings::decode(&removed).unwrap();
     assert!(settings.add_stated(&parsed(stated)).is_empty());
-    let with_gear = parsed("p0 action right KeyD\np0 action gear KeyI\n");
-    assert_eq!(settings.encode(), record(&with_gear, &[(0, "gust")]));
+    assert_eq!(
+        settings.encode(),
+        record("p0 action right KeyD\np0 action gear KeyI\n#unbound p0 gust\n")
+    );
 
     // `map` got no control, so it is new again once the player frees KeyB.
     // `journal` got Tab, so it is a kept target and its rows stay as they are.

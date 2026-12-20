@@ -36,6 +36,8 @@ fn pad(index: u32) -> ConnectionId {
 /// world's lifetime, and the seed.
 struct Devices {
     hub: Hub,
+    #[cfg(not(target_arch = "wasm32"))]
+    unbound: Vec<crate::settings::Target>,
     digest: u64,
     held: Vec<Held>,
     /// What the hub made of one event, reused so a pointer's move allocates nothing.
@@ -368,6 +370,8 @@ pub(crate) fn installed<const WHEEL: bool>(bindings: Bindings, sim: &Sim) -> Box
     let mut rules = Devices {
         digest: data::digest(&bindings),
         hub: Hub::new(bindings),
+        #[cfg(not(target_arch = "wasm32"))]
+        unbound: vec![],
         held: vec![],
         out: vec![],
         world: sim.lifetime().clone(),
@@ -580,8 +584,6 @@ impl<V: crate::ViewStorage> Session<V> {
             s.ready()?;
             let sim = s.sim.as_ref().expect("checked ready");
             s.devices = Some(installed::<WHEEL>(bindings, sim));
-            #[cfg(not(target_arch = "wasm32"))]
-            s.unbound.clear();
             s.restored = Some(restored::<WHEEL, V>);
             if s.seeded(Seed::HubScansAll) {
                 s.rules()?.hub.inject_fault(HubFault::ScanAll);
@@ -796,12 +798,14 @@ impl<V: crate::ViewStorage> Session<V> {
         self.rebind_with(bindings, false)
     }
     fn rebind_with(&mut self, bindings: Bindings, _fault: bool) -> Result<(), Refusal> {
-        #[cfg(not(target_arch = "wasm32"))]
-        let unbound = self.unbound_after(&bindings);
         call!(self, |s| {
             s.ready()?;
             s.run_resume_before_input()?;
             let (at, rules) = (s.stamp(), s.rules()?);
+            #[cfg(not(target_arch = "wasm32"))]
+            let unbound = (rules.hub.bindings() != &bindings).then(|| {
+                crate::settings::unbound_after(&rules.unbound, rules.hub.bindings(), &bindings)
+            });
             let released = rules.hub.rebind(bindings, at).map_err(|error| {
                 #[cfg(debug_assertions)]
                 if _fault {
@@ -826,8 +830,8 @@ impl<V: crate::ViewStorage> Session<V> {
             let axis = |held: &Held| axes && matches!(held, Held::PadAxis(..));
             rules.held.retain(|held| held.kept(hub) || axis(held));
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                s.unbound = unbound;
+            if let Some(unbound) = unbound {
+                rules.unbound = unbound;
             }
             s.admit()
         })
@@ -848,8 +852,26 @@ impl<V: crate::ViewStorage> Session<V> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn settings_bindings(&self) -> Option<Bindings> {
-        self.device_bindings().cloned()
+    pub(crate) fn settings_bindings(&self) -> (Option<Bindings>, Vec<crate::settings::Target>) {
+        self.rules_ref().map_or_else(Default::default, |rules| {
+            (Some(rules.hub.bindings().clone()), rules.unbound.clone())
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn restore_bindings(
+        &mut self,
+        bindings: Bindings,
+        unbound: Vec<crate::settings::Target>,
+    ) -> Result<(), Refusal> {
+        if self.device_bindings().is_some() {
+            self.rebind(bindings)?;
+        } else {
+            self.devices(bindings)?;
+        }
+        // Restoring over a stated table is not a player's edit.
+        self.rules()?.unbound = unbound;
+        Ok(())
     }
 
     /// Starts the rules over with controls supplied by the caller (the

@@ -496,11 +496,6 @@ fn a_merged_table_is_stored_and_an_added_action_the_player_removes_stays_out() {
         world.apply(Event::Rebind(without)).unwrap();
     }
     let removed = stored(&directory.0);
-    assert_eq!(
-        removed.encode()[8],
-        2,
-        "the record makes the settings version 2"
-    );
     for _ in 0..2 {
         let (mut world, pressed) = taps(&later, &["KeyI", "Tab"]);
         assert_eq!(pressed, ["journal"]);
