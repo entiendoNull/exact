@@ -196,6 +196,12 @@ test "plain tap on refusing action stays strict":
         "{:?}",
         failed.findings[2]
     );
+    let action = &failed.findings[5].message;
+    assert!(action.contains("Action `refuse`"), "{action}");
+    assert!(
+        action.contains("range requires a finite, nonnegative whole count"),
+        "{action}"
+    );
     for finding in &failed.findings[3..] {
         assert!(
             finding
@@ -391,8 +397,12 @@ test "dropped after refusal":
     let out = exact_test(&dir.0, "app.test.contract");
     let rows = failures(&out);
     assert_eq!(rows.len(), 3, "{:?}", out.findings);
-    for (_, messages) in &rows[..2] {
+    for ((_, messages), step) in rows[..2].iter().zip(["Type", "Tap"]) {
         assert_eq!(messages.len(), 1);
+        assert!(
+            messages[0].starts_with(&format!("the Contract test's {step} was refused")),
+            "{messages:?}"
+        );
         assert!(messages[0].contains("derive `rows`"), "{messages:?}");
         assert!(
             messages[0].contains("IterationLimit { pc: "),

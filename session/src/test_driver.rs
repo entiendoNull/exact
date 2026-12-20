@@ -1103,7 +1103,7 @@ fn drive(client: &Client, step: &Step, fixtures: Option<&Path>) -> Result<(), St
         )),
         (Step::Pick { target, paths, .. }, Answer::Verdict(Verdict::AppRefused)) if paths.len() > 1 =>
             Err(format!("picking several files on {target:?} requires multiple=true")),
-        // A dropped input leaves the previous turn last, even if it too was refused.
+        // Only a refused commit ties a recorded cause to this input.
         (_, Answer::Verdict(Verdict::CommitRefused)) => match recorded(client, Range::Last)?.as_slice() {
             [Recorded { commit: Commit::Refused { cause }, .. }] => Err(format!("{} ({cause})", refused())),
             _ => Err(refused()),
