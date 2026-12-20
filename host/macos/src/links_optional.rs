@@ -594,8 +594,7 @@ func configureMacScrollView(_ view: NSView, _ id: UInt32, _ snapshot: Snapshot, 
   }
   scroll.snapAxis = macosHasSnap ? (snapshotSnapPortRow(snapshot, id)?.axes ?? 0) : 0
   let paint = snapshot.row(id, .paint) ?? ExactScenePaint()
-  scroll.backgroundColor = paint.background_light == 0 && paint.background_dark == 0
-    ? .clear : macCaptionColor(paint.background_light, paint.background_dark)
+  scroll.fill = (paint.background_light, paint.background_dark)
   scroll.applyRoundedClip(
     radius: CGFloat(paint.top_left_x),
     border: NSEdgeInsets(

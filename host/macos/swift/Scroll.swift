@@ -255,6 +255,9 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
   /// A movement outside a gesture sent its epoch notice and awaits its report.
   fileprivate var movementNoticed = false
   private var roundedClip: (mask: CAShapeLayer, radius: CGFloat, border: NSEdgeInsets)?
+  var fill: (light: UInt32, dark: UInt32) = (0, 0) {
+    didSet { if fill != oldValue { needsDisplay = true } }
+  }
   var axHidden = false {
     didSet { if axHidden != oldValue { setAccessibilityElement(!axHidden) } }
   }
@@ -1159,7 +1162,8 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
 
   override func updateLayer() {
     super.updateLayer()
-    layer?.backgroundColor = backgroundColor.cgColor
+    let rgba = fill.light != fill.dark && macViewIsDark(self) ? fill.dark : fill.light
+    layer?.backgroundColor = rgba & 255 == 0 ? nil : packedCGColor(rgba)
   }
 
   // Clip at the padding edge.
@@ -1222,7 +1226,7 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
     setScrollPolicy(nil)
     setNavigationInsets(primary: false, creditLimit: NSEdgeInsets())
     moveClip(to: .zero)
-    backgroundColor = .clear
+    fill = (0, 0)
     applyRoundedClip(radius: 0, border: NSEdgeInsets())
   }
 }

@@ -283,6 +283,7 @@ fn exercise_scroll_actions(worker: bool) {
         button "Reveal" press=reveal testId="reveal"
         button "Nudge" press=nudge testId="nudge"
       scroll width=240 height=40 flex-shrink=0 display="flex" overflow-x="auto" overflow-y="auto" flex-direction=(stage == 1 ? "column" : "row") scroll=paged testId="inset-strip"
+        background-color=(stage == 0 ? "rgba(255, 0, 0, 0.5)" : "transparent") border-radius=(stage == 0 ? 8 : 0)
         -exact-scroll-content-inset="10px 84px 10px 16px"
         column width=220 height=40 flex-shrink=0
       button "Change targets" press=advance testId="advance"

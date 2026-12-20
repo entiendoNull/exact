@@ -418,6 +418,13 @@ release window and a virtualized list on the worker.
      when recycling. The direct and worker keyboard windows inspect the
      AppKit tree before hiding the list, after scrolling it while hidden
      and after restoring it. Only the current rows return, in order.
+   - Paint the scroll viewport in `updateLayer` so the fill extends past
+     short content. Keep native background drawing off so a translucent
+     fill blends with the parent once. Reapplying the same pair of colors
+     schedules no repaint. Removing the paint or recycling the view
+     clears the fill. Both `scroll_actions` windows sample below the row
+     in light and dark appearances, then check that the parent shows
+     through a transparent fill and a half-transparent fill.
    - A rounded scroll area clips at its padding edge. Store the radius
      and four border widths with its mask. The scene can configure the
      mask while the frame is still empty. Fit the path to the placed

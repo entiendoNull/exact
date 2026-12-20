@@ -733,6 +733,7 @@ component Detail:
     );
     assert!(
         links_full.contains("let paint = snapshot.row(id, .paint) ?? ExactScenePaint()")
+            && links_full.contains("scroll.fill = (paint.background_light, paint.background_dark)")
             && links_full.contains("scroll.applyRoundedClip("),
         "configureMacScrollView must clear the fill and clip when Paint is removed"
     );
