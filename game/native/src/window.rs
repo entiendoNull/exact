@@ -273,16 +273,15 @@ fn quit_channel<G: Game>(start: &crate::Start<G>) -> Option<(Sender<bool>, Recei
 }
 
 /// The world reports success after saving. On failure it has already printed
-/// the cause, so an empty error carries just the exit status. A world that
-/// `stopped` before the quit fails it the same way, with no wait. Otherwise
-/// only a game with a store is waited for.
+/// the cause, so an empty error carries just the exit status. Only a running
+/// world with a store needs to confirm the save.
 fn quit<W, B>(
     side: Option<&mut Side<W, B>>,
     last: Option<&Receiver<bool>>,
-    stopped: &AtomicBool,
+    stop: &Stop,
     wait: Duration,
 ) -> Result<(), String> {
-    if stopped.load(Ordering::SeqCst) {
+    if stop.failed.load(Ordering::SeqCst) {
         return Err(String::new());
     }
     let (Some(side), Some(last)) = (side, last) else {
@@ -305,22 +304,38 @@ fn quit<W, B>(
     }
 }
 
+#[derive(Default)]
+struct Stop {
+    /// A refused start ends the window immediately.
+    refused: AtomicBool,
+    /// A quit can precede the final note, including during cleanup.
+    failed: AtomicBool,
+}
+
+/// AppKit can end the process before the thread sends its last note.
+fn before_cleanup(stop: &Arc<Stop>) -> impl FnOnce() + Send + 'static {
+    let stop = cfg!(any(target_os = "macos", test)).then(|| stop.clone());
+    move || {
+        if let Some(stop) = stop {
+            stop.failed.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
 /// During AppKit termination the event loop can no longer deliver the final
-/// note. Send its outcome directly to the quit handler as well, and mark a
-/// stop in `stopped`, which a quit reads before the loop has taken the note.
+/// note. Send the outcome directly to the quit handler as well.
 fn telling(
-    refused: Arc<AtomicBool>,
-    stopped: Arc<AtomicBool>,
+    stop: Arc<Stop>,
     end: Option<Sender<bool>>,
     send: impl Fn(Note) + Send + 'static,
 ) -> impl Fn(crate::Told) + Send + 'static {
     move |told| {
         let note = told.unwrap_or_else(|refusal| {
-            refused.store(true, Ordering::SeqCst);
+            stop.refused.store(true, Ordering::SeqCst);
             Note::Stopped(refusal)
         });
-        if matches!(note, Note::Stopped(_)) {
-            stopped.store(true, Ordering::SeqCst);
+        if cfg!(any(target_os = "macos", test)) && matches!(note, Note::Stopped(_)) {
+            stop.failed.store(true, Ordering::SeqCst);
         }
         if let (Some(end), Note::Closed(_) | Note::Stopped(_)) = (&end, &note) {
             let _ = end.send(matches!(note, Note::Closed(_)));
@@ -473,11 +488,7 @@ struct App<E: Executor, G: Game> {
     /// The world's thread where it was started before its world, with the
     /// screen it made on the window's layer.
     early: Option<crate::Early<E::Screen>>,
-    /// The world's start was refused: its world never ran.
-    refused: Arc<AtomicBool>,
-    /// The world stopped with an error. Its thread sets this, so a quit
-    /// sees a stop whose note the loop has not taken yet.
-    stopped: Arc<AtomicBool>,
+    stop: Arc<Stop>,
     side: Option<Side<Arc<Window>, Surface<E>>>,
     /// Only a Mac game with a store needs confirmation during termination.
     last: Option<Receiver<bool>>,
@@ -505,8 +516,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
             proxy,
             windows: E::windows(),
             early,
-            refused: Arc::default(),
-            stopped: Arc::default(),
+            stop: Arc::default(),
             side: None,
             last: None,
             capture: Default::default(),
@@ -568,7 +578,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
         };
         let (end, last) = quit_channel(&options.start).unzip();
         let send = move |note| drop(tell.send_event(note));
-        let tell = telling(self.refused.clone(), self.stopped.clone(), end, send);
+        let tell = telling(self.stop.clone(), end, send);
         let wake = Some(Wake::new(&events));
         let surface_wake = self.overlay.is_some().then(|| {
             let proxy = self.proxy.clone();
@@ -583,6 +593,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
             rx,
             wake,
             tell,
+            before_cleanup(&self.stop),
             early,
             surface_wake,
         )?;
@@ -807,7 +818,7 @@ impl<E: Executor, G: Game<Args: Send>> ApplicationHandler<Note> for App<E, G> {
         let (title, exit) = side.note(&note);
         // A held run's window ends with its world, stopped or not, and so
         // does the window of a start that was refused.
-        let refused = self.refused.load(Ordering::SeqCst);
+        let refused = self.stop.refused.load(Ordering::SeqCst);
         let stopped = matches!(note, Note::Stopped(_));
         let exit = exit || (stopped && stop_ends(self.command.held, refused));
         if let Some(ended) =
@@ -836,7 +847,7 @@ impl<E: Executor, G: Game<Args: Send>> ApplicationHandler<Note> for App<E, G> {
             return;
         }
         let (side, last) = (self.side.as_mut(), self.last.as_ref());
-        if let Err(error) = quit(side, last, &self.stopped, QUIT_WAIT) {
+        if let Err(error) = quit(side, last, &self.stop, QUIT_WAIT) {
             let _ = crate::ended(Err(error));
             std::process::exit(1);
         }
