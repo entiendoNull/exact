@@ -1,12 +1,24 @@
 //! An application quit ends the process when `App::exiting` returns, so `quit`
 //! there is the last chance for the world to write its store.
-use super::{quit, shared, telling, window_close, Event, Note, On, Side};
+use super::{quit, quit_channel, shared, telling, window_close, Event, Note, On, Side};
 use crate::world::Summary;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+#[test]
+fn only_a_mac_game_with_a_store_needs_a_quit_channel() {
+    use exact_game_web_fixture::{Args, Drift, IDENTITY};
+
+    let start = crate::Start::<Drift>::new(IDENTITY, Args::default());
+    assert!(quit_channel(&start).is_none());
+    assert_eq!(
+        quit_channel(&start.store("saves")).is_some(),
+        cfg!(target_os = "macos")
+    );
+}
 
 /// A window's side and a thread that stands in for its world.
 struct Run {
@@ -25,7 +37,9 @@ struct Run {
 fn run(writes: &Arc<AtomicUsize>) -> Run {
     let ((tx, events), (allow, store), (end, last)) = (channel(), channel(), channel());
     let (to_loop, notes) = channel();
-    let tell = telling(Arc::default(), end, move |note| drop(to_loop.send(note)));
+    let tell = telling(Arc::default(), Some(end), move |note| {
+        drop(to_loop.send(note))
+    });
     let writes = writes.clone();
     let world = std::thread::spawn(move || {
         let before = events.iter().take_while(|e| *e != Event::Close).collect();

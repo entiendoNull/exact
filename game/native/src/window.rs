@@ -258,11 +258,12 @@ fn window_close<W, B>(event: &On, side: Option<&mut Side<W, B>>) -> Option<bool>
 /// How long an application quit waits for the world to end.
 const QUIT_WAIT: Duration = Duration::from_secs(10);
 
-/// Ends the world for a quit that ends the process when the caller returns:
-/// asks the world to close, unless its window already did, and waits at most
-/// `wait` for `last`, which the world's thread sends as it ends: true when it
-/// closed, and so wrote its store, false when it stopped and said why. A
-/// refusal is the run's failure; an empty one has been shown already.
+fn quit_channel<G: Game>(start: &crate::Start<G>) -> Option<(Sender<bool>, Receiver<bool>)> {
+    (cfg!(target_os = "macos") && start.keeps_saves()).then(mpsc::channel)
+}
+
+/// The world reports success after saving. On failure it has already printed
+/// the cause, so an empty error carries just the exit status.
 fn quit<W, B>(side: &mut Side<W, B>, last: &Receiver<bool>, wait: Duration) -> Result<(), String> {
     if !side.state.1 {
         side.close();
@@ -271,22 +272,21 @@ fn quit<W, B>(side: &mut Side<W, B>, last: &Receiver<bool>, wait: Duration) -> R
         Ok(true) => Ok(()),
         Ok(false) => Err(String::new()),
         Err(RecvTimeoutError::Timeout) => Err(format!(
-            "the world did not close within {} s of the quit, so its store was not written; fix: close the window, which waits for the world",
+            "the world did not close within {} s of the quit. The last save is unconfirmed. Close the window before quitting to wait for the save.",
             wait.as_secs_f64()
         )),
         Err(RecvTimeoutError::Disconnected) => Err(
-            "the world's thread ended without a last note, so its store may not have been written"
+            "the world's thread ended without a last note. Reopen the game to check the last save."
                 .into(),
         ),
     }
 }
 
-/// What the world's thread tells: each note goes to the loop by `send`, a
-/// refused start is marked, and the last note says on `end` how the world
-/// ended, for `quit`.
+/// During AppKit termination the event loop can no longer deliver the final
+/// note. Send its outcome directly to the quit handler as well.
 fn telling(
     refused: Arc<AtomicBool>,
-    end: Sender<bool>,
+    end: Option<Sender<bool>>,
     send: impl Fn(Note) + Send + 'static,
 ) -> impl Fn(crate::Told) + Send + 'static {
     move |told| {
@@ -294,7 +294,7 @@ fn telling(
             refused.store(true, Ordering::SeqCst);
             Note::Stopped(refusal)
         });
-        if matches!(note, Note::Closed(_) | Note::Stopped(_)) {
+        if let (Some(end), Note::Closed(_) | Note::Stopped(_)) = (&end, &note) {
             let _ = end.send(matches!(note, Note::Closed(_)));
         }
         send(note)
@@ -448,7 +448,7 @@ struct App<E: Executor, G: Game> {
     /// The world's start was refused: its world never ran.
     refused: Arc<AtomicBool>,
     side: Option<Side<Arc<Window>, Surface<E>>>,
-    /// Where the world's thread says how it ended, for `quit`.
+    /// Only a Mac game with a store needs confirmation during termination.
     last: Option<Receiver<bool>>,
     /// The cursor and scale last delivered to the world.
     at: ([f64; 2], f64),
@@ -534,7 +534,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
                 })
             }
         };
-        let (end, last) = mpsc::channel();
+        let (end, last) = quit_channel(&options.start).unzip();
         let send = move |note| drop(tell.send_event(note));
         let tell = telling(self.refused.clone(), end, send);
         let wake = Some(Wake::new(&events));
@@ -569,7 +569,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
             overlay.resize(points, scale);
         }
         self.side = Some(Side::new(events, Some(world), surfaces, window));
-        self.last = Some(last);
+        self.last = last;
         self.at.1 = scale;
         self.follow_monitor(true);
         if let Some(seconds) = self.command.seconds {
@@ -795,10 +795,9 @@ impl<E: Executor, G: Game<Args: Send>> ApplicationHandler<Note> for App<E, G> {
         self.follow_monitor(false);
     }
 
-    /// After an exit the app asked for, `run_app` returns and `finish` joins the
-    /// world. An AppKit quit (`terminate:`, from the menu or another process)
-    /// closes the windows, calls this from `applicationWillTerminate:`, and ends
-    /// the process with status 0 when it returns, so the world is awaited here.
+    /// On a window close, `run_app` returns and `finish` joins the world.
+    /// AppKit ends the process when `applicationWillTerminate:` returns,
+    /// so this is the last chance to confirm the save on a quit.
     fn exiting(&mut self, el: &ActiveEventLoop) {
         if !cfg!(target_os = "macos") || el.exiting() {
             return;
