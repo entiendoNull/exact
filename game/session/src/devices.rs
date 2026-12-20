@@ -580,6 +580,8 @@ impl<V: crate::ViewStorage> Session<V> {
             s.ready()?;
             let sim = s.sim.as_ref().expect("checked ready");
             s.devices = Some(installed::<WHEEL>(bindings, sim));
+            #[cfg(not(target_arch = "wasm32"))]
+            s.unbound.clear();
             s.restored = Some(restored::<WHEEL, V>);
             if s.seeded(Seed::HubScansAll) {
                 s.rules()?.hub.inject_fault(HubFault::ScanAll);
@@ -794,6 +796,8 @@ impl<V: crate::ViewStorage> Session<V> {
         self.rebind_with(bindings, false)
     }
     fn rebind_with(&mut self, bindings: Bindings, _fault: bool) -> Result<(), Refusal> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let unbound = self.unbound_after(&bindings);
         call!(self, |s| {
             s.ready()?;
             s.run_resume_before_input()?;
@@ -821,6 +825,10 @@ impl<V: crate::ViewStorage> Session<V> {
             let (hub, axes) = (&rules.hub, rules.seeded(Seed::RebindKeepsAxes));
             let axis = |held: &Held| axes && matches!(held, Held::PadAxis(..));
             rules.held.retain(|held| held.kept(hub) || axis(held));
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                s.unbound = unbound;
+            }
             s.admit()
         })
     }
