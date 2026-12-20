@@ -207,12 +207,18 @@ impl<G: Game> Start<G> {
         let (bindings, refusal) = match store.get(SAVE).map_err(|e| e.to_string())? {
             Some(blob) => match (|| {
                 let (save, settings) = held::kept_parts(&blob)?;
-                let settings = exact_game_session::PlayerSettings::decode(settings)?;
+                let mut settings = exact_game_session::PlayerSettings::decode(settings)?;
+                // What a later build states and the kept table lacks is added here
+                // and reaches the store with the next settings write.
+                let left = defaults.as_ref().map(|stated| settings.add_stated(stated));
                 let bindings = settings.bindings().cloned();
                 if !save.is_empty() {
                     session.load(save)?;
                 }
                 session.restore_settings(settings)?;
+                for line in left.iter().flatten() {
+                    eprintln!("{line}");
+                }
                 Ok::<_, String>(bindings)
             })() {
                 Ok(bindings) => (bindings, None),
