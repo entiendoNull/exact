@@ -251,8 +251,18 @@ impl<W, B> Side<W, B> {
     }
 }
 
+/// Asks the world to close on an event that closes the window, and gives
+/// whether the loop may exit now. On macOS the window library destroys the
+/// window only after the loop was asked to exit, or while AppKit terminates
+/// the application. In the second case `run_app` does not return, so the
+/// loop's exit handler ends the run.
 fn window_close<W, B>(event: &On, side: Option<&mut Side<W, B>>) -> Option<bool> {
-    matches!(event, On::CloseRequested | On::Destroyed).then(|| side.is_none_or(Side::close))
+    let exits = match event {
+        On::CloseRequested => true,
+        On::Destroyed => !cfg!(target_os = "macos"),
+        _ => return None,
+    };
+    Some(side.is_none_or(Side::close) && exits)
 }
 
 /// How long an application quit waits for the world to end.
@@ -263,13 +273,18 @@ fn quit_channel<G: Game>(start: &crate::Start<G>) -> Option<(Sender<bool>, Recei
 }
 
 /// The world reports success after saving. On failure it has already printed
-/// the cause, so an empty error carries just the exit status.
-/// Only a game with a store is waited for.
+/// the cause, so an empty error carries just the exit status. A world that
+/// `stopped` before the quit fails it the same way, with no wait. Otherwise
+/// only a game with a store is waited for.
 fn quit<W, B>(
     side: Option<&mut Side<W, B>>,
     last: Option<&Receiver<bool>>,
+    stopped: &AtomicBool,
     wait: Duration,
 ) -> Result<(), String> {
+    if stopped.load(Ordering::SeqCst) {
+        return Err(String::new());
+    }
     let (Some(side), Some(last)) = (side, last) else {
         return Ok(());
     };
@@ -291,9 +306,11 @@ fn quit<W, B>(
 }
 
 /// During AppKit termination the event loop can no longer deliver the final
-/// note. Send its outcome directly to the quit handler as well.
+/// note. Send its outcome directly to the quit handler as well, and mark a
+/// stop in `stopped`, which a quit reads before the loop has taken the note.
 fn telling(
     refused: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
     end: Option<Sender<bool>>,
     send: impl Fn(Note) + Send + 'static,
 ) -> impl Fn(crate::Told) + Send + 'static {
@@ -302,6 +319,9 @@ fn telling(
             refused.store(true, Ordering::SeqCst);
             Note::Stopped(refusal)
         });
+        if matches!(note, Note::Stopped(_)) {
+            stopped.store(true, Ordering::SeqCst);
+        }
         if let (Some(end), Note::Closed(_) | Note::Stopped(_)) = (&end, &note) {
             let _ = end.send(matches!(note, Note::Closed(_)));
         }
@@ -455,6 +475,9 @@ struct App<E: Executor, G: Game> {
     early: Option<crate::Early<E::Screen>>,
     /// The world's start was refused: its world never ran.
     refused: Arc<AtomicBool>,
+    /// The world stopped with an error. Its thread sets this, so a quit
+    /// sees a stop whose note the loop has not taken yet.
+    stopped: Arc<AtomicBool>,
     side: Option<Side<Arc<Window>, Surface<E>>>,
     /// Only a Mac game with a store needs confirmation during termination.
     last: Option<Receiver<bool>>,
@@ -483,6 +506,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
             windows: E::windows(),
             early,
             refused: Arc::default(),
+            stopped: Arc::default(),
             side: None,
             last: None,
             capture: Default::default(),
@@ -544,7 +568,7 @@ impl<E: Executor, G: Game<Args: Send>> App<E, G> {
         };
         let (end, last) = quit_channel(&options.start).unzip();
         let send = move |note| drop(tell.send_event(note));
-        let tell = telling(self.refused.clone(), end, send);
+        let tell = telling(self.refused.clone(), self.stopped.clone(), end, send);
         let wake = Some(Wake::new(&events));
         let surface_wake = self.overlay.is_some().then(|| {
             let proxy = self.proxy.clone();
@@ -805,12 +829,14 @@ impl<E: Executor, G: Game<Args: Send>> ApplicationHandler<Note> for App<E, G> {
 
     /// On a window close, `run_app` returns and `finish` joins the world.
     /// AppKit ends the process when `applicationWillTerminate:` returns,
-    /// so this is the last chance to confirm the save on a quit.
+    /// so this is the last chance to confirm the save on a quit, and to
+    /// fail the run of a world that stopped.
     fn exiting(&mut self, el: &ActiveEventLoop) {
         if !cfg!(target_os = "macos") || el.exiting() {
             return;
         }
-        if let Err(error) = quit(self.side.as_mut(), self.last.as_ref(), QUIT_WAIT) {
+        let (side, last) = (self.side.as_mut(), self.last.as_ref());
+        if let Err(error) = quit(side, last, &self.stopped, QUIT_WAIT) {
             let _ = crate::ended(Err(error));
             std::process::exit(1);
         }
