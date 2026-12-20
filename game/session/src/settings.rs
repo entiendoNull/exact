@@ -1,6 +1,7 @@
 //! Player-owned settings kept outside the world, its save and its hash.
 use crate::{refusal, Bindings, Refusal, Session};
 use exact_game_core::Player;
+use exact_game_input::BindingError;
 
 /// The header before the version byte: 1, or 2 when unbound targets follow the volumes.
 const MAGIC: &[u8; 8] = b"EXACT3PS";
@@ -66,6 +67,61 @@ impl PlayerSettings {
             self.volumes.insert(at, Volume { bus, level });
         }
         Ok(())
+    }
+
+    /// Adds to the kept table what the game's `stated` table has gained since the
+    /// kept table was written. A stated target the kept table has no row for, and
+    /// the player did not remove, gets each of its stated rows whose controls the
+    /// kept table leaves free. A target the kept table has keeps its rows as they
+    /// are. Returns a line for each row left out, and for each target stated as
+    /// an action and kept as an axis, or the reverse.
+    pub fn add_stated(&mut self, stated: &Bindings) -> Vec<String> {
+        let kept = self.bindings.get_or_insert_with(Bindings::new);
+        let mut old = vec![];
+        kept.each(|player, name, _, shaping| {
+            old.push(((player, name.to_owned()), shaping.is_some()));
+        });
+        let mut left = vec![];
+        stated.each(|player, name, controls, shaping| {
+            let target = (player, name.to_owned());
+            if let Some((_, axis)) = old.iter().find(|(old, _)| *old == target) {
+                let kind = |axis| ["an action", "an axis"][usize::from(axis)];
+                let line = format!(
+                    "p{} `{name}` is stated as {} and kept as {}, so it is not added; fix: state it under a new name",
+                    player.0,
+                    kind(shaping.is_some()),
+                    kind(*axis)
+                );
+                if shaping.is_some() != *axis && !left.contains(&line) {
+                    left.push(line);
+                }
+                return;
+            }
+            if self.unbound.binary_search(&target).is_ok() {
+                return;
+            }
+            let added = match (controls, shaping) {
+                (&[up, down, left, right], Some(shaping)) => {
+                    kept.bind_composite(player, name, [up, down, left, right], shaping)
+                }
+                (_, Some(shaping)) => kept.bind_axis(player, name, controls[0], shaping),
+                (_, None) => kept.bind_action(player, name, controls[0]),
+            };
+            let why = match added.map(drop) {
+                Ok(()) => return,
+                Err(BindingError::Ambiguous(_, a, of_a, b, of_b)) => {
+                    let (control, other) = if of_a == name { (b, of_b) } else { (a, of_a) };
+                    format!("the kept bindings give `{control}` to `{other}`; fix: rebind `{other}` to free `{control}`, or state `{name}` on another control")
+                }
+                Err(error) => error.to_string(),
+            };
+            let controls = controls.join("/");
+            left.push(format!(
+                "p{} `{name}` is not bound to `{controls}`: {why}",
+                player.0
+            ));
+        });
+        left
     }
 
     pub fn encode(&self) -> Vec<u8> {

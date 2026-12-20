@@ -222,3 +222,101 @@ fn a_malformed_version_2_record_is_refused() {
         assert!(error.to_string().contains(why), "{why}: {error}");
     }
 }
+
+fn parsed(text: &str) -> Bindings {
+    Bindings::parse(text).unwrap()
+}
+
+/// The kept table after it takes what `stated` adds, and each line left out.
+fn merged(kept: &str, stated: &str) -> (String, Vec<String>) {
+    let mut settings = PlayerSettings::new(Some(parsed(kept)));
+    let left = settings.add_stated(&parsed(stated));
+    (settings.bindings().unwrap().to_text(), left)
+}
+
+#[test]
+fn a_new_stated_target_takes_each_control_the_kept_table_leaves_free() {
+    let kept = "p0 action walk KeyB\np0 action right KeyD\np1 action right KeyD\n";
+    // `walk` moved to KeyW in the stated table; the kept `walk` stays on KeyB.
+    let stated = "p0 action walk KeyW\np0 action right KeyD\np1 action right KeyD\n\
+        p0 action gear KeyI\np0 action gear KeyG\n\
+        p0 action journal KeyB\np0 action journal Tab\n\
+        p1 action journal KeyB\np2 action right KeyD\np2 action gear KeyI\n";
+    let adds = "p0 action gear KeyI\np0 action gear KeyG\np0 action journal Tab\n\
+        p1 action journal KeyB\np2 action right KeyD\np2 action gear KeyI\n";
+    let (table, left) = merged(kept, stated);
+    assert_eq!(table, parsed(&format!("{kept}{adds}")).to_text());
+    assert_eq!(
+        left,
+        ["p0 `journal` is not bound to `KeyB`: the kept bindings give `KeyB` to `walk`; fix: rebind `walk` to free `KeyB`, or state `journal` on another control"]
+    );
+
+    // The merged table has every stated target, so a second merge changes nothing.
+    assert_eq!(merged(&table, stated), (table.clone(), vec![]));
+
+    // With no kept table every stated row is new.
+    let mut settings = PlayerSettings::default();
+    assert!(settings.add_stated(&parsed(stated)).is_empty());
+    assert_eq!(settings.bindings(), Some(&parsed(stated)));
+}
+
+#[test]
+fn an_axis_is_added_whole_or_left_out_and_a_changed_kind_adds_nothing() {
+    let kept = "p0 action jump KeyW\np0 action aim KeyQ\np0 axis look PointerMotion\n";
+    let stated = "p0 composite move KeyW KeyS KeyA KeyD\n\
+        p0 axis move GamepadLeftStick dead_zone=0.2\n\
+        p0 composite pan ArrowUp ArrowDown ArrowLeft ArrowRight scale=2\n\
+        p0 axis zoom WheelTravel scale=0.5\n\
+        p0 axis aim GamepadRightStick\n\
+        p0 action look KeyL\np0 action look KeyK\n";
+    let adds = "p0 axis move GamepadLeftStick dead_zone=0.2\n\
+        p0 composite pan ArrowUp ArrowDown ArrowLeft ArrowRight scale=2\n\
+        p0 axis zoom WheelTravel scale=0.5\n";
+    let (table, left) = merged(kept, stated);
+    assert_eq!(table, parsed(&format!("{kept}{adds}")).to_text());
+    assert_eq!(
+        left,
+        [
+            "p0 `look` is stated as an action and kept as an axis, so it is not added; fix: state it under a new name",
+            "p0 `aim` is stated as an axis and kept as an action, so it is not added; fix: state it under a new name",
+            "p0 `move` is not bound to `KeyW/KeyS/KeyA/KeyD`: the kept bindings give `KeyW` to `jump`; fix: rebind `jump` to free `KeyW`, or state `move` on another control",
+        ]
+    );
+}
+
+#[test]
+fn a_removed_target_stays_out_and_a_target_left_out_whole_is_tried_again() {
+    let stated = "p0 action right KeyD\np0 action gust Space\np0 action gear KeyI\n";
+    let removed = record(&bindings("KeyD"), &[(0, "gust")]);
+    let mut settings = PlayerSettings::decode(&removed).unwrap();
+    assert!(settings.add_stated(&parsed(stated)).is_empty());
+    let with_gear = parsed("p0 action right KeyD\np0 action gear KeyI\n");
+    assert_eq!(settings.encode(), record(&with_gear, &[(0, "gust")]));
+
+    // `map` got no control, so it is new again once the player frees KeyB.
+    // `journal` got Tab, so it is a kept target and its rows stay as they are.
+    let stated = "p0 action map KeyB\np0 action journal KeyN\np0 action journal Tab\n";
+    let (table, left) = merged("p0 action walk KeyB\np0 action run KeyN\n", stated);
+    let journal = "p0 action journal Tab\n";
+    assert_eq!(
+        table,
+        parsed(&format!(
+            "p0 action walk KeyB\np0 action run KeyN\n{journal}"
+        ))
+        .to_text()
+    );
+    assert_eq!(
+        left,
+        [
+            "p0 `map` is not bound to `KeyB`: the kept bindings give `KeyB` to `walk`; fix: rebind `walk` to free `KeyB`, or state `map` on another control",
+            "p0 `journal` is not bound to `KeyN`: the kept bindings give `KeyN` to `run`; fix: rebind `run` to free `KeyN`, or state `journal` on another control",
+        ]
+    );
+    let freed = format!("p0 action walk KeyW\np0 action run KeyR\n{journal}");
+    let (table, left) = merged(&freed, stated);
+    assert_eq!(
+        table,
+        parsed(&format!("{freed}p0 action map KeyB\n")).to_text()
+    );
+    assert!(left.is_empty(), "{left:?}");
+}
